@@ -1,0 +1,35 @@
+# .NET and MSBuild output
+**/[Bb]in/
+**/[Oo]bj/
+/artifacts/
+**/publish/
+*.binlog
+*.nupkg
+*.snupkg
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+
+# IDE and per-user state
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.DotSettings.user
+*.rsuser
+*.pubxml.user
+
+# Local diagnostics, signing keys and machine configuration
+*.log
+*.dmp
+*.pfx
+*.p12
+*.key
+.env
+.env.*
+!.env.example
+Thumbs.db
+Desktop.ini
+.DS_Store

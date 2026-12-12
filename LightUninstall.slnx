@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/LightUninstall/LightUninstall.csproj" />
+  <Project Path="tests/InventoryChecks/InventoryChecks.csproj" />
+</Solution>

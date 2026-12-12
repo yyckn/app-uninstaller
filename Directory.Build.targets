@@ -1,0 +1,11 @@
+<Project>
+  <!-- LightUninstall's BCU core build. Keep the pinned upstream checkout clean. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'UninstallTools'">
+    <Compile Remove="Factory\InfoAdders\UninstallerTypeAdder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)src\BcuAdapter\UninstallerTypeAdder.cs"
+             Link="Factory\InfoAdders\UninstallerTypeAdder.cs" />
+    <Compile Remove="Dialogs\StartupManagerWindow*.cs" />
+    <EmbeddedResource Remove="Dialogs\StartupManagerWindow*.resx" />
+    <ProjectReference Remove="..\ObjectListView\ObjectListView.csproj" />
+  </ItemGroup>
+</Project>

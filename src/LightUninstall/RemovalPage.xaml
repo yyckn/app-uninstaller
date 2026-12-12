@@ -1,0 +1,84 @@
+<UserControl x:Class="LightUninstall.RemovalPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:LightUninstall"
+    Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="14">
+  <DockPanel Margin="0,0,0,8">
+    <TextBlock DockPanel.Dock="Top" x:Name="Prompt" Margin="0,8,0,16" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+      <TextBlock x:Name="Message" Style="{StaticResource InlineMessage}" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+      <ProgressBar x:Name="Progress" Height="4" Margin="0,0,0,12" Visibility="Collapsed"/>
+      <Button x:Name="EndProcess" Content="已卸载完成？强制结束卸载进程" HorizontalAlignment="Left"
+              Visibility="Collapsed" Click="EndProcessClick"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+        <Button x:Name="Cancel" MinWidth="96" Content="取消" Click="CancelClick"/>
+        <Button x:Name="Run" Style="{DynamicResource AccentButtonStyle}" MinWidth="112" Margin="8,0,0,0" Content="确认卸载" Click="RunClick"/>
+      </StackPanel>
+    </StackPanel>
+    <Grid x:Name="Body" VerticalAlignment="Top">
+      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <ListBox x:Name="Targets" Background="Transparent" BorderThickness="0" Padding="0"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+               VirtualizingPanel.ScrollUnit="Pixel" ItemContainerStyle="{StaticResource ListCard}">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <DockPanel Margin="16,12">
+              <ContentControl Content="{Binding}" ContentTemplate="{DynamicResource AppIcon}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+              <StackPanel>
+                <TextBlock TextWrapping="Wrap"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/>  <Run Text="{Binding Version, Mode=OneWay}"/></TextBlock>
+                <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                  <Run Text="{Binding Publisher, Mode=OneWay}"/> · <Run Text="{Binding Method, Mode=OneWay}"/> · <Run Text="{Binding Scope, Mode=OneWay}"/>
+                </TextBlock>
+              </StackPanel>
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <StackPanel Grid.Row="1" Margin="0,16,0,0" x:Name="Options">
+        <TextBlock x:Name="ScanHint" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                   Text="卸载程序退出后自动执行标准扫描，确认后才会清理。"/>
+        <CheckBox x:Name="Deep" IsChecked="False"><TextBlock TextWrapping="Wrap" Text="深度扫描更多残留（包括服务、计划任务等，耗时更长）"/></CheckBox>
+        <CheckBox x:Name="Quiet"
+                  ToolTip="使用软件登记的静默卸载命令或 Windows Installer 的无界面模式，仍可能需要管理员授权。"><TextBlock TextWrapping="Wrap" Text="支持时使用静默卸载，其他项目仍会显示卸载界面"/></CheckBox>
+      </StackPanel>
+      <Border x:Name="Results" Visibility="Collapsed" Style="{StaticResource Card}" Padding="12">
+        <Grid>
+          <ScrollViewer x:Name="ReportView" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="Report" TextWrapping="Wrap" LineHeight="24"/></ScrollViewer>
+          <TreeView x:Name="Candidates" BorderThickness="0" Background="Transparent" Visibility="Collapsed"
+                    ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True"
+                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                    VirtualizingPanel.ScrollUnit="Pixel">
+            <TreeView.Resources>
+              <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                <Setter Property="IsExpanded" Value="{Binding Expanded, Mode=OneTime}"/>
+              </Style>
+              <HierarchicalDataTemplate DataType="{x:Type local:ResidualNode}" ItemsSource="{Binding Children}">
+                <CheckBox IsChecked="{Binding Selected,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}"
+                          Margin="0,2"
+                          ToolTipService.ShowOnDisabled="True"
+                          ToolTip="{Binding Display}" AutomationProperties.Name="{Binding Label}">
+                  <CheckBox.Style>
+                    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                      <Setter Property="IsEnabled" Value="{Binding CanSelect}"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=TreeView}}" Value="False">
+                          <Setter Property="IsEnabled" Value="False"/>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </CheckBox.Style>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Icon}" Style="{StaticResource Symbol}" Margin="4,0,8,0"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Label}"/>
+                      <TextBlock Text="{Binding Reason}" Style="{StaticResource InlineMessage}" FontSize="12"
+                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                  </StackPanel>
+                </CheckBox>
+              </HierarchicalDataTemplate>
+            </TreeView.Resources>
+          </TreeView>
+        </Grid>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

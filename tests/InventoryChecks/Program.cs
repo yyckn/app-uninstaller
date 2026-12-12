@@ -1,0 +1,274 @@
+using System.IO;
+using System.Diagnostics;
+using LightUninstall;
+using Microsoft.Win32;
+
+static void Check(bool value, string message)
+{
+    if (!value) throw new InvalidOperationException(message);
+}
+
+const string testBranch = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
+if (args.Length == 3 && args[0] == "--fixture" && Guid.TryParseExact(args[1], "N", out var token))
+{
+    var key = testBranch + $"LightUninstallTest-{token:N}";
+    using (var entry = Registry.CurrentUser.OpenSubKey(key))
+        if (entry?.GetValue("Marker") as string != args[1]) throw new InvalidOperationException("Unexpected fixture");
+    if (args[2] == "cancel") Environment.ExitCode = 1602;
+    else if (args[2] == "hang")
+    {
+        Registry.CurrentUser.DeleteSubKey(key);
+        await Task.Delay(TimeSpan.FromSeconds(20));
+    }
+    else if (args[2] != "handoff") throw new InvalidOperationException("Unexpected fixture mode");
+    return;
+}
+
+NavigationChecks.Run();
+foreach (bool dark in new[] { false, true })
+{
+    Check(ThemeSettings.IsDark(ThemeChoice.System, dark) == dark, "Follow Windows");
+    Check(ThemeSettings.IsDark(ThemeChoice.Dark, dark), "Force dark");
+    Check(!ThemeSettings.IsDark(ThemeChoice.Light, dark), "Force light");
+}
+var folder = Directory.CreateTempSubdirectory("LightUninstallChecks-");
+var path = Path.Combine(folder.FullName, "theme.txt");
+try
+{
+    var settings = new ThemeSettings(folder.FullName);
+    Check(settings.Load() == ThemeChoice.System, "Missing theme preference");
+    foreach (var theme in Enum.GetValues<ThemeChoice>())
+    {
+        Check(settings.TrySave(theme), "Save preference");
+        Check(new ThemeSettings(folder.FullName).Load() == theme, "Restore preference");
+    }
+    File.WriteAllText(path, "invalid");
+    Check(settings.Load() == ThemeChoice.System, "Invalid theme preference");
+}
+finally
+{
+    File.Delete(path);
+    folder.Delete();
+}
+
+var today = DateTime.Today;
+var sample = new InstalledApp("Example", "Publisher", "1", 500 * 1024, today.AddDays(-29),
+    "", "sample", "", "", "");
+Check(sample.Matches("PUBL") && sample.Matches("ample") && !sample.Matches("test"), "Search");
+Check((sample with { Version = "1.0.0", Installed = new(2026, 11, 11), Publisher = "XX公司" }).CompactInfo ==
+      "1.0.0 | 2026/11/11 | XX公司" && (sample with { Version = "", Installed = default, Publisher = "—" }).CompactInfo ==
+      "— | — | —", "Compact metadata order and missing values");
+var game = sample with { SteamId = 42, Identity = "steam:42" };
+Check(game.In(Section.Steam) && !game.In(Section.Desktop), "Steam section");
+Check((game with { SteamTool = true }).In(Section.Desktop), "Steam tools");
+Check(SteamCatalog.ReadId("Steam App 42", null) == 42 && SteamCatalog.ReadId("", "steam://uninstall/123") == 123, "Steam IDs");
+Check(SteamCatalog.Merge([game], [game,game]).Count == 1 && SteamCatalog.Read([]).Count == 0, "Distinct Games");
+var bigger = sample with { Name = "Example2", Kilobytes = 1024 * 1024, Version = "1.10", Installed = today };
+var old = sample with { Version = "1.2" };
+var missing = sample with { Kilobytes = 0, Installed = default };
+Check(MainWindow.FormatSummary([bigger, missing]) == "2项，共1GB" &&
+      MainWindow.FormatSummary([missing]) == "1项，大小未知" &&
+      MainWindow.FormatSummary([sample with { Kilobytes = 1 }]) == "1项，共不足0.01GB", "List totals");
+Check(AppSort.Sort([old, bigger], Order.Version, true)[0] == bigger, "Numeric version sort");
+foreach (var column in new[] { Order.Size, Order.Date })
+{
+    Check(AppSort.Sort([missing, bigger, old], column, true).SequenceEqual([bigger, old, missing]), "Descending");
+    Check(AppSort.Sort([missing, bigger, old], column, false).SequenceEqual([old, bigger, missing]), "Ascending");
+}
+Check(!Recovery.IsSpecific("Microsoft") && !Recovery.IsSpecific("../Desktop"), "Protected names");
+Check(!Recovery.SafeDirectory(Environment.SystemDirectory, []), "System directory");
+Check(Removal.ExitStatus(3010).Stop && !Removal.ExitStatus(1602).Verified, "Uninstall outcomes");
+var msi = sample with { ProductCode = Guid.NewGuid() };
+Check(!Removal.CanEnd(msi, Environment.ProcessPath!) && !Removal.CanEnd(game, Environment.ProcessPath!) &&
+    !Removal.CanEnd(sample, Path.Combine(Environment.SystemDirectory, "rundll32.exe")), "Shared installers excluded");
+Check(Removal.DesktopCommand(msi, true).Arguments == $"/x {msi.ProductCode:B} /qn /norestart", "MSI command");
+Check(!Removal.DesktopCommand(msi, false).Arguments.Contains("/qn"), "MSI interactive");
+Check(InstalledApp.FormatSize(0) == "—" && InstalledApp.FormatSize(1048576) == "1 GB", "Size");
+var hidden = sample with { IsComponent = true };
+Check(Enum.GetValues<Section>().Where(x => hidden.In(x)).SequenceEqual([Section.System]), "Hidden items");
+
+if (args.Contains("--integration"))
+{
+    // Only touch names created by this run. The child never executes a third-party uninstaller.
+    var id = Guid.NewGuid().ToString("N");
+    var name = "LightUninstallTest-" + id;
+    var keyPath = testBranch + name;
+    var location = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), name);
+    var settingsKey = @"Software\" + name;
+    var backup = "LightUninstall-Backup-" + Guid.NewGuid().ToString("N");
+    var nested = Path.Combine(location, "nested");
+    var keep = Path.Combine(nested, "keep.txt");
+    var remove = Path.Combine(nested, "remove.txt");
+    var later = Path.Combine(nested, "later.txt");
+    var empty = Path.Combine(location, "empty");
+    var updater = location + "Updater";
+    var similar = location + "OtherProduct";
+    var fakeExe = Path.Combine(location, name + ".exe");
+    var association = name + "HTM." + id;
+    var siblingValue = association + ".test";
+    using var notifications = Registry.CurrentUser.CreateSubKey(@"Software\" + RegistryResidue.Association);
+    try
+    {
+        Directory.CreateDirectory(location);
+        using (var registration = Registry.CurrentUser.CreateSubKey(keyPath))
+        {
+            registration.SetValue("Marker", id);
+            registration.SetValue("DisplayName", name);
+            registration.SetValue("InstallLocation", location);
+            registration.SetValue("UninstallString", $"\"{Environment.ProcessPath}\" --fixture {id} cancel");
+            registration.SetValue("QuietUninstallString", $"\"{Environment.ProcessPath}\" --fixture {id} handoff");
+        }
+        using (var config = Registry.CurrentUser.CreateSubKey(settingsKey)) config.SetValue("Marker", id);
+        var entry = Inventory.Desktop().Single(a => a.Name == name && a.Identity.Equals(@"HKEY_CURRENT_USER\" + keyPath, StringComparison.OrdinalIgnoreCase));
+        Check(entry.CanUninstall && entry.SupportsQuiet, "Fixture classified");
+        var changed = await Removal.Execute(entry with { Version = "changed" }, true, default);
+        Check(!changed.Verified && Removal.StillRegistered(entry.Identity), "Changed registration blocked");
+        var cancel = await Removal.Execute(entry, false, default);
+        Check(cancel.Message == "已取消" && Removal.StillRegistered(entry.Identity), "Cancellation: " + cancel.Message);
+        Check(Recovery.Scan(entry, false).Count == 0, "Blocked cleanup after cancel");
+        Check(Recovery.Scan(entry, true).Any(c => c.Path == location), "Manual review");
+        var timeout = await Removal.WaitForRegistrationAsync(entry, default, null, TimeSpan.Zero);
+        Check(!timeout.Verified && timeout.Stop && timeout.Recheck, "Timeout must remain unverified and retryable");
+        var replay = new ScanSource(entry.Identity, entry.Publisher, entry.Location).ForReview(entry.Name);
+        Check(!replay.CanUninstall && !Removal.RegistrationGone(replay), "Rescan cannot execute or bypass registration");
+        // The fixture launcher exits with zero. Model a separate worker removing its
+        // registration later than the previous six-second verification deadline.
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var progress = new Progress<string>(_ => waiting.TrySetResult());
+        bool previewed = false;
+        var verification = Removal.Execute(entry, true, default, progress, preview: () =>
+        {
+            previewed = Recovery.Scan(entry, false, preview: true).Any(c => c.Path == location);
+            return Task.CompletedTask;
+        });
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Check(previewed && !verification.IsCompleted, "Exit triggers preview before registration disappears");
+        await Task.Delay(7000);
+        Check(!verification.IsCompleted, "Premature result after successful launcher exit");
+        using (var registration = Registry.CurrentUser.OpenSubKey(keyPath))
+            Check(registration?.GetValue("Marker") as string == id, "Unexpected delayed fixture");
+        Registry.CurrentUser.DeleteSubKey(keyPath);
+        var removed = await verification.WaitAsync(TimeSpan.FromSeconds(10));
+        Check(removed.Verified && !Removal.StillRegistered(entry.Identity), "Verified removal: " + removed.Message);
+        Check(Removal.RegistrationGone(replay) && Recovery.Scan(replay, false).Any(c => c.Path == location), "Verified rescan");
+        Check(Recovery.LegacyMatches(name).Contains(location), "Name-only history preview");
+        Directory.CreateDirectory(updater);
+        Directory.CreateDirectory(similar);
+        File.WriteAllText(fakeExe, "not an executable");
+        var localized = ScanProfile.Capture(replay with { Name = "测试应用" + id });
+        Check(localized.ExecutableNames.Contains(name + ".exe"), "Capture executable before uninstall");
+        File.Delete(fakeExe);
+        notifications.SetValue(association, 1, RegistryValueKind.DWord);
+        notifications.SetValue(siblingValue, 5, RegistryValueKind.DWord);
+        var standard = Recovery.Scan(localized, false);
+        Check(standard.Any(c => c.Path == location && !c.ReadOnly) &&
+            standard.Any(c => c.Path == updater && !c.ReadOnly) && standard.All(c => c.Path != similar),
+            "Localized application name, installer alias, updater, no arbitrary prefix matches");
+        var value = standard.Single(c => c.ValueName == association);
+        notifications.SetValue(association, 2, RegistryValueKind.DWord);
+        bool blocked = false;
+        try { Recovery.Rename(value, backup, false); }
+        catch (InvalidOperationException) { blocked = true; }
+        Check(blocked && !Recovery.Exists(value, backup), "Changed value must not be moved");
+        notifications.SetValue(association, 1, RegistryValueKind.DWord);
+        Recovery.Rename(value, backup, false);
+        Check(Recovery.Exists(value, backup) && notifications.GetValue(association) == null &&
+            notifications.GetValue(siblingValue) is 5, "Isolate only the named registry value");
+        notifications.SetValue(association, 3, RegistryValueKind.DWord);
+        blocked = false;
+        try { Recovery.Rename(value, backup, true); }
+        catch (InvalidOperationException) { blocked = true; }
+        Check(blocked && notifications.GetValue(association) is 3, "Do not overwrite existing values");
+        notifications.DeleteValue(association);
+        Recovery.Rename(value, backup, true);
+        Check(!Recovery.Exists(value, backup) && notifications.GetValue(association) is 1 &&
+              notifications.GetValue(siblingValue) is 5, "Registry value restore");
+        var leftovers = Recovery.Scan(entry, false, true);
+        Check(leftovers.Any(c => c.Path == similar && c.ReadOnly), "Deep fuzzy matches are informational only");
+        var directory = leftovers.Single(c => !c.Registry && c.Path == location);
+        var setting = leftovers.Single(c => c.Registry && c.Path == name);
+        Check(!Recovery.SafeDirectory(location, [sample with { Location = Path.Combine(location, "other") }]), "Shared location");
+        foreach (var candidate in new[] { directory, setting })
+        {
+            Check(!candidate.Selected, "Opt-in only");
+            Recovery.Rename(candidate, backup, false);
+            Check(Recovery.Exists(candidate, backup), "Quarantine");
+            Recovery.Rename(candidate, backup, true);
+            Check(!Recovery.Exists(candidate, backup), "Restore");
+        }
+        Directory.CreateDirectory(nested);
+        Directory.CreateDirectory(empty);
+        File.WriteAllText(keep, "preserve");
+        File.WriteAllText(remove, "remove");
+        var tree = ResidualNode.Build(name, [directory], default, out var skipped);
+        Check(skipped == 0, "Nested fixture");
+        tree.Selected = true;
+        tree.Selection().Single(n => n.Display == keep).Selected = false;
+        File.WriteAllText(later, "created after scan");
+        var result = tree.Clean(entry, false, false, default);
+        Check(result.Files == 1 && result.Folders == 1 && !File.Exists(remove) && !Directory.Exists(empty) &&
+            File.Exists(keep) && File.Exists(later) && Directory.Exists(nested), "Selective cleanup: " + result);
+        tree.Selected = true;
+        File.AppendAllText(keep, "changed");
+        result = tree.Clean(entry, false, false, default);
+        Check(result.Failed > 0 && File.Exists(keep) && File.Exists(later), "Changed and newly added files preserved");
+        using (var registration = Registry.CurrentUser.CreateSubKey(keyPath))
+        {
+            registration.SetValue("Marker", id);
+            registration.SetValue("DisplayName", name);
+            registration.SetValue("InstallLocation", location);
+            registration.SetValue("UninstallString", $"\"{Environment.ProcessPath}\" --fixture {id} hang");
+        }
+        var hanging = Inventory.Desktop().Single(x => x.Name == name);
+        var started = new TaskCompletionSource<UninstallerWait>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool cleared = false;
+        var pending = Removal.Execute(hanging, false, default, waiting: handle =>
+        {
+            if (handle == null) cleared = true;
+            else started.TrySetResult(handle);
+        });
+        var child = await started.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        for (int i = 0; i < 80 && Removal.StillRegistered(entry.Identity); i++) await Task.Delay(100);
+        Check(!Removal.StillRegistered(entry.Identity) && !pending.IsCompleted && child.Id != Environment.ProcessId &&
+              child.Executable.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase), "Only our waiting fixture");
+        child.End();
+        var ended = await pending.WaitAsync(TimeSpan.FromSeconds(8));
+        Check(child.Forced && cleared && ended.Verified && ended.Message.Contains("强制结束"), "Force-end then verify: " + ended.Message);
+        Console.WriteLine("Integration passed: localized aliases, updater, read-only fuzzy matches, isolated value + restore, cancellation, delayed removal, tree cleanup, changed files, HKCU recovery and hung fixture.");
+    }
+    finally
+    {
+        Registry.CurrentUser.DeleteSubKey(keyPath, false);
+        Registry.CurrentUser.DeleteSubKey(settingsKey, false);
+        Registry.CurrentUser.DeleteSubKey(@"Software\" + backup, false);
+        notifications.DeleteValue(association, false);
+        notifications.DeleteValue(siblingValue, false);
+        File.Delete(fakeExe);
+        if (Directory.Exists(updater)) Directory.Delete(updater);
+        if (Directory.Exists(similar)) Directory.Delete(similar);
+        foreach (var file in new[] { keep, remove, later }) File.Delete(file);
+        if (Directory.Exists(nested)) Directory.Delete(nested);
+        if (Directory.Exists(empty)) Directory.Delete(empty);
+        if (Directory.Exists(location)) Directory.Delete(location);
+        var sibling = Path.Combine(Path.GetDirectoryName(location)!, backup);
+        if (Directory.Exists(sibling)) Directory.Delete(sibling);
+    }
+}
+if (!args.Contains("--live")) return;
+for (int run = 1; run <= 3; run++)
+{
+    var watch = Stopwatch.StartNew();
+    long desktopMs = 0, packagedMs = 0;
+    var desktop = Task.Run(() => { var list = Inventory.Desktop(); desktopMs = watch.ElapsedMilliseconds; return list; });
+    var packaged = Task.Run(() => { var list = Inventory.Packaged(); packagedMs = watch.ElapsedMilliseconds; return list; });
+    await Task.WhenAll(desktop, packaged);
+    watch.Stop();
+    var items = (await desktop).Concat(await packaged).ToList();
+    Check(items.Count > 0, "Empty inventory");
+    Check(items.All(x => !string.IsNullOrWhiteSpace(x.Name) && !string.IsNullOrWhiteSpace(x.Identity)), "Required fields");
+    Check(items.DistinctBy(x => x.Identity, StringComparer.OrdinalIgnoreCase).Count() == items.Count, "Duplicate identity");
+    int Count(Section section) => items.Count(x => x.In(section));
+    Check(Count(Section.All) == Count(Section.Desktop) + Count(Section.Packaged) + Count(Section.Steam), "Source totals");
+    Check(Count(Section.All) + Count(Section.System) == items.Count, "Component totals");
+    Console.WriteLine($"Run {run}: {watch.ElapsedMilliseconds} ms, desktop {Count(Section.Desktop)} ({desktopMs} ms), packaged {Count(Section.Packaged)} ({packagedMs} ms), Steam games {Count(Section.Steam)}, hidden {Count(Section.System)}");
+}
