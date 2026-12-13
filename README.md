@@ -5,6 +5,8 @@
 
 使用 C#、.NET 10 和 WPF Fluent 主题。桌面应用识别及可选深度扫描基于 [Bulk Crap Uninstaller v6.3](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller/tree/v6.3)。
 
+![轻卸深色模式下的全部应用列表](docs/images/Introduction_1.png)
+
 ## 运行
 
 1. 在 Windows 11 x64 上安装 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)。已安装相应桌面运行时可跳过。
