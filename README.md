@@ -11,8 +11,8 @@
 ## 运行
 
 1. 在 Windows 11 x64 上安装 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0)。已安装相应桌面运行时可跳过。
-2. 完整解压 `LightUninstall-1.0.0-win-x64.zip`，保留同目录下的 DLL、语言资源和运行时文件。
-3. 启动 `LightUninstall.exe`。平时使用普通用户权限即可。需要管理员权限的卸载程序可能单独请求 UAC 授权。
+2. 直接运行 `LightUninstall-1.0.0-win-x64.exe`，无需手动解压或复制 DLL。首次启动时 .NET 会自动将组件释放到用户临时目录下的 `.net` 缓存中。
+3. 平时使用普通用户权限即可。需要管理员权限的卸载程序可能单独请求 UAC 授权。
 
 在支持的 Windows 11 系统上，已安装 Windows App Runtime 1.8 x64 时自动使用加高标题栏。运行时不可用时保留标准系统标题栏，无需另外安装它即可使用卸载功能。
 
@@ -96,7 +96,7 @@ Set-Location app-uninstaller
 | `.\build.ps1 -Configuration Debug` | 编译调试版 |
 | `.\build.ps1 -Check` | 检查单窗口导航、鼠标侧键、确认取消、主题、分类、表头排序、命令构造和三轮本机只读枚举 |
 | `.\build.ps1 -Integration` | 创建随机命名的临时用户卸载记录、配置键和目录，模拟取消、延迟移除登记及卡住的测试进程。验证勾选清理、隔离和恢复。有一个测试文件会交给回收站 |
-| `.\build.ps1 -Package` | 在 `artifacts` 生成当前版本的框架依赖 ZIP 和 SHA-256 摘要输出 |
+| `.\build.ps1 -Package` | 在 `artifacts` 生成 Windows x64 单文件 EXE 并输出 SHA-256。两个较大的 Windows SDK 程序集使用 Brotli 压缩，运行时按需加载，需安装 .NET 10 桌面运行时 |
 
 ## 源码与上游
 

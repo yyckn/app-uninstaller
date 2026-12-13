@@ -27,4 +27,14 @@
     <None Include="../../vendor/BCU/Licence.txt;../../vendor/BCU/NOTICE"
           Link="BCU/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="'$(CompactSdk)' != ''">
+    <EmbeddedResource Include="$(CompactSdk)\Microsoft.Windows.SDK.NET.br;$(CompactSdk)\Microsoft.InteractiveExperiences.Projection.br"
+                      LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="ExcludeCompressedProjections" AfterTargets="PrepareForBundle" Condition="'$(CompactSdk)' != ''">
+    <ItemGroup>
+      <FilesToBundle Remove="@(FilesToBundle)"
+          Condition="'%(FilesToBundle.Filename)' == 'Microsoft.Windows.SDK.NET' Or '%(FilesToBundle.Filename)' == 'Microsoft.InteractiveExperiences.Projection'" />
+    </ItemGroup>
+  </Target>
 </Project>

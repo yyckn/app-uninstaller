@@ -24,9 +24,19 @@ try {
         $output = Join-Path $PSScriptRoot "src\LightUninstall\bin\$Configuration\net10.0-windows10.0.19041.0"
         $version = ([xml](Get-Content -Raw 'src\LightUninstall\LightUninstall.csproj')).Project.PropertyGroup.Version
         $null = New-Item -ItemType Directory -Path 'artifacts' -Force
-        $zip = Join-Path $PSScriptRoot "artifacts\LightUninstall-$version-win-x64.zip"
-        Compress-Archive -Path "$output\*" -DestinationPath $zip -Force
-        Get-FileHash -LiteralPath $zip -Algorithm SHA256
+        $stage = Join-Path $PSScriptRoot 'src\LightUninstall\obj\compact'
+        $null = New-Item -ItemType Directory -Path $stage -Force
+        dotnet run --file tools/CompressSdk.cs -- $output $stage
+        if ($LASTEXITCODE) { throw 'SDK compression failed.' }
+        & $msbuild src\LightUninstall\LightUninstall.csproj -restore -t:Publish -m -nologo -verbosity:minimal `
+            "-p:Configuration=$Configuration" -p:RuntimeIdentifier=win-x64 -p:SelfContained=false `
+            -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableMsixTooling=true `
+            -p:DebugType=None -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans `
+            "-p:PublishDir=$stage\publish" "-p:CompactSdk=$stage"
+        if ($LASTEXITCODE) { throw 'Single-file publish failed.' }
+        $exe = Join-Path $PSScriptRoot "artifacts\LightUninstall-$version-win-x64.exe"
+        Copy-Item -LiteralPath "$stage\publish\LightUninstall.exe" -Destination $exe -Force
+        Get-FileHash -LiteralPath $exe -Algorithm SHA256
     }
 } finally {
     Pop-Location

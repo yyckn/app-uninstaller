@@ -14,12 +14,30 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (typeof(App).Assembly.GetManifestResourceNames().Contains("Microsoft.Windows.SDK.NET.br"))
+        {
+            Environment.SetEnvironmentVariable("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY", AppContext.BaseDirectory);
+            System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += LoadProjection;
+        }
         base.OnStartup(e);
         HasWindowing = TallTitleBar.Initialize();
         Choice = settings.Load();
         ApplyTheme();
         SystemEvents.UserPreferenceChanged += PreferenceChanged;
         Activated += AppActivated;
+    }
+
+    private static System.Reflection.Assembly? LoadProjection(
+        System.Runtime.Loader.AssemblyLoadContext context, System.Reflection.AssemblyName name)
+    {
+        if (name.Name is not ("Microsoft.Windows.SDK.NET" or "Microsoft.InteractiveExperiences.Projection")) return null;
+        using var input = typeof(App).Assembly.GetManifestResourceStream(name.Name + ".br");
+        if (input == null) return null;
+        using var decoder = new System.IO.Compression.BrotliStream(input, System.IO.Compression.CompressionMode.Decompress);
+        using var data = new System.IO.MemoryStream();
+        decoder.CopyTo(data);
+        data.Position = 0;
+        return context.LoadFromStream(data);
     }
 
     protected override void OnExit(ExitEventArgs e)
