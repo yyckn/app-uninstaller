@@ -50,7 +50,6 @@ public partial class RemovalPage : UserControl
         Quiet.Visibility = quietTargets.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Quiet.IsChecked = quietTargets.Count > 0;
         if (force || !apps.Any(a => a.IsDesktop)) ScanHint.Visibility = Visibility.Collapsed;
-        if (!apps.Any(a => a.IsDesktop)) Deep.Visibility = Visibility.Collapsed;
         if (force) Run.Content = "开始扫描";
         else if (apps.Any(a => a.QuietOnly && !quietTargets.Contains(a.Identity)))
         {
@@ -83,8 +82,8 @@ public partial class RemovalPage : UserControl
         Results.Visibility = Visibility.Visible;
         Report.Text = $"{item.App}\n{item.Date}  ·  {item.Result}";
         Quiet.Visibility = Visibility.Collapsed;
-        ScanHint.Text = "默认执行标准扫描。";
-        if (item.Source == null) ScanHint.Visibility = Deep.Visibility = Visibility.Collapsed;
+        ScanHint.Text = "将自动执行深度扫描。";
+        if (item.Source == null) ScanHint.Visibility = Visibility.Collapsed;
         Run.Content = "开始扫描";
         Progress.Maximum = 1;
     }
@@ -132,14 +131,14 @@ public partial class RemovalPage : UserControl
         catch (Exception ex) { Message.Text = $"无法结束卸载进程。{ex.Message}"; }
     }
 
-    private async Task PreviewAsync(InstalledApp app, bool deep)
+    private async Task PreviewAsync(InstalledApp app)
     {
         Title = "正在扫描";
         Message.Text = "卸载程序已退出，正在扫描残留并核验安装登记…";
         try
         {
             var tree = await Task.Run(() => ResidualNode.Build(app.Name,
-                Recovery.Scan(app, false, deep, preview: true, token: stop.Token), stop.Token, out _), stop.Token);
+                Recovery.Scan(app, false, preview: true, token: stop.Token), stop.Token, out _), stop.Token);
             if (tree.Children.Count == 0 || stop.IsCancellationRequested) return;
             Prompt.Text = "安装登记仍在，以下项目仅供查看。确认卸载完成后将自动重新扫描。";
             Candidates.Tag = false;
@@ -200,14 +199,13 @@ public partial class RemovalPage : UserControl
         Candidates.Visibility = Run.Visibility = Visibility.Collapsed;
         ReportView.Visibility = Visibility.Visible;
         Cancel.Content = "停止清理";
-        bool deep = Deep.IsChecked == true;
         foreach (var (app, tree) in targets)
         {
             if (stop.IsCancellationRequested) break;
             Message.Text = app.Name;
             try
             {
-                var result = await Task.Run(() => tree.Clean(app, force, deep, stop.Token));
+                var result = await Task.Run(() => tree.Clean(app, force, true, stop.Token));
                 Log(app.Name, result.ToString());
                 if (result.Cancelled) break;
             }
@@ -237,7 +235,6 @@ public partial class RemovalPage : UserControl
         Run.IsEnabled = false;
         Cancel.Content = "停止队列";
         bool silent = Quiet.IsChecked == true;
-        bool deep = Deep.IsChecked == true;
         var scanned = new List<(InstalledApp App, ResidualNode Tree)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int skipped = 0;
@@ -290,7 +287,7 @@ public partial class RemovalPage : UserControl
                 if (Title != "正在卸载") Title = "正在卸载";
                 result = await Task.Run(() => Removal.Execute(app, silent && quietTargets.Contains(app.Identity), stop.Token, progress,
                     handle => Dispatcher.Invoke(() => SetWaiting(handle)),
-                    () => Dispatcher.InvokeAsync(() => PreviewAsync(app, deep)).Task.Unwrap()));
+                    () => Dispatcher.InvokeAsync(() => PreviewAsync(app)).Task.Unwrap()));
             }
             var source = app.IsDesktop && !FromHistory && (result.Recheck || result.Verified)
                 ? new ScanSource(app.Identity, app.Publisher, app.Location, app.ExecutableNames) : null;
@@ -319,10 +316,10 @@ public partial class RemovalPage : UserControl
                 try
                 {
                     if (Title != "正在扫描") Title = "正在扫描";
-                    Message.Text = label + (deep ? "    正在深度扫描残留…" : "    正在执行标准扫描…");
+                    Message.Text = label + "    正在深度扫描残留…";
                     var tree = await Task.Run(() =>
                     {
-                        var found = Recovery.Scan(app, force, deep, token: stop.Token).Where(item => seen.Add(item.Display));
+                        var found = Recovery.Scan(app, force, token: stop.Token).Where(item => seen.Add(item.Display));
                         var root = ResidualNode.Build(app.Name, found, stop.Token, out var omitted);
                         skipped += omitted;
                         return root;

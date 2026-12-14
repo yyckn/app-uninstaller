@@ -123,7 +123,7 @@ internal static class NavigationChecks
             return args.Handled;
         }
 
-        if (window.Preferences.VersionLabel.Text != "版本 1.0.0" ||
+        if (window.Preferences.VersionLabel.Text != "版本 1.1.0" ||
             window.Preferences.ProjectAddress.Text != "https://github.com/yyckn/app-uninstaller")
             throw new InvalidOperationException("Development version or project address changed");
         var root = (FrameworkElement)window.Content;
@@ -232,9 +232,14 @@ internal static class NavigationChecks
             throw new InvalidOperationException("History must return to the original list");
         var target = new InstalledApp("Example", "", "", 0, default, "", "", "", "", "", Command: "dummy");
         CheckTree(target);
+        var product = Guid.NewGuid();
+        var maintenance = target with { ProductCode = product, ModifyCommand = $"MsiExec.exe /I{product:B}" };
+        if (new DetailsPage(target).ChangeButton.Visibility != Visibility.Collapsed ||
+            new DetailsPage(maintenance).ChangeButton.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Maintenance is only available for registered commands");
         var options = new RemovalPage([target], false, window.ConfirmAsync);
         if (options.Quiet.Visibility != Visibility.Collapsed || options.Quiet.IsChecked == true ||
-            options.ScanHint.Visibility != Visibility.Visible || options.Deep.IsChecked == true ||
+            options.ScanHint.Visibility != Visibility.Visible || !options.ScanHint.Text.Contains("深度扫描") ||
             options.EndProcess.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Uninstall defaults");
         var quiet = target with { Identity = "quiet", QuietCommand = $"\"{Environment.ProcessPath}\" --fixture" };
@@ -242,7 +247,7 @@ internal static class NavigationChecks
         {
             var mixed = new RemovalPage([target, supported], false, window.ConfirmAsync);
             if (mixed.Quiet.Visibility != Visibility.Visible || mixed.Quiet.IsChecked != true || !mixed.Run.IsEnabled ||
-                mixed.Deep.IsChecked == true) throw new InvalidOperationException("Supported quiet defaults");
+                mixed.FindName("Deep") != null) throw new InvalidOperationException("Supported quiet defaults");
             mixed.Quiet.IsChecked = false;
             if (!mixed.Run.IsEnabled) throw new InvalidOperationException("Interactive fallback");
         }
@@ -261,14 +266,14 @@ internal static class NavigationChecks
             var size = new Size(380, 372);
             preview.Measure(size);
             preview.Arrange(new Rect(size));
-            if (preview.Targets.ActualHeight < 50 || preview.Options.ActualHeight < 60 ||
+            if (preview.Targets.ActualHeight < 50 || preview.Options.ActualHeight < 40 ||
                 preview.Options.TranslatePoint(new Point(0, preview.Options.ActualHeight), preview).Y >
                 preview.Run.TranslatePoint(new Point(), preview).Y)
                 throw new InvalidOperationException($"Confirmation options must fit with {count} targets");
         }
         var oldEntry = new LogItem(DateTime.Now, "Example", "仍有登记，可能已取消或尚未完成");
         var review = new RemovalPage(oldEntry, window.ConfirmAsync);
-        if (!oldEntry.CanRescan || !review.FromHistory || review.Deep.Visibility != Visibility.Collapsed)
+        if (!oldEntry.CanRescan || !review.FromHistory || review.ScanHint.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Legacy history must be read-only");
         window.Close();
         app.Shutdown();

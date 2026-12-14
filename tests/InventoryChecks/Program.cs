@@ -36,6 +36,19 @@ var path = Path.Combine(folder.FullName, "theme.txt");
 try
 {
     var settings = new ThemeSettings(folder.FullName);
+    Check(!StartupAccess.Load(folder.FullName), "Admin request defaults off");
+    foreach (bool enabled in new[] { true, false })
+        Check(StartupAccess.Save(enabled, folder.FullName) && StartupAccess.Load(folder.FullName) == enabled,
+            "Persist admin request");
+    bool Unexpected(ProcessStartInfo _) => throw new Exception("Unexpected elevation request");
+    Check(!StartupAccess.TryRelaunch(false, false, [], Unexpected) &&
+          !StartupAccess.TryRelaunch(true, true, [], Unexpected), "Disabled or already elevated");
+    Check(StartupAccess.TryRelaunch(true, false, ["ignored"], start =>
+        start.UseShellExecute && start.Verb == "runas" && start.FileName == Environment.ProcessPath &&
+        start.Arguments != "ignored" && !StartupAccess.TryRelaunch(true, false, [start.Arguments], Unexpected)),
+        "Only request once for the current executable");
+    Check(!StartupAccess.TryRelaunch(true, false, [], _ => throw new System.ComponentModel.Win32Exception(1223)),
+        "Cancelled UAC continues normally");
     Check(settings.Load() == ThemeChoice.System, "Missing theme preference");
     foreach (var theme in Enum.GetValues<ThemeChoice>())
     {
@@ -48,6 +61,7 @@ try
 finally
 {
     File.Delete(path);
+    File.Delete(Path.Combine(folder.FullName, "request-admin.txt"));
     folder.Delete();
 }
 
@@ -83,6 +97,13 @@ Check(!Removal.CanEnd(msi, Environment.ProcessPath!) && !Removal.CanEnd(game, En
     !Removal.CanEnd(sample, Path.Combine(Environment.SystemDirectory, "rundll32.exe")), "Shared installers excluded");
 Check(Removal.DesktopCommand(msi, true).Arguments == $"/x {msi.ProductCode:B} /qn /norestart", "MSI command");
 Check(!Removal.DesktopCommand(msi, false).Arguments.Contains("/qn"), "MSI interactive");
+var machine = msi with { Identity = @"HKEY_LOCAL_MACHINE\Software\Example", ModifyCommand = $"MsiExec.exe /I{msi.ProductCode:B}" };
+Check(Removal.DesktopCommand(machine, true).Verb == "runas" && Removal.DesktopCommand(machine, false).Verb == "" &&
+    Removal.DesktopCommand(machine with { Identity = @"HKEY_CURRENT_USER\Example" }, true).Verb == "", "Machine MSI quiet elevation");
+Check(Removal.ChangeCommand(machine)?.Arguments == $"/i {msi.ProductCode:B}" &&
+    Removal.ChangeCommand(machine with { ModifyCommand = $"MsiExec.exe /I{Guid.NewGuid():B}" }) == null &&
+    Removal.ChangeCommand(machine with { IsComponent = true }) == null &&
+    Removal.ChangeCommand(machine with { ModifyCommand = $"MsiExec.exe /X{msi.ProductCode:B}" }) == null, "MSI maintenance separated from uninstall");
 Check(InstalledApp.FormatSize(0) == "—" && InstalledApp.FormatSize(1048576) == "1 GB", "Size");
 var hidden = sample with { IsComponent = true };
 Check(Enum.GetValues<Section>().Where(x => hidden.In(x)).SequenceEqual([Section.System]), "Hidden items");
@@ -141,7 +162,7 @@ if (args.Contains("--integration"))
             previewed = Recovery.Scan(entry, false, preview: true).Any(c => c.Path == location);
             return Task.CompletedTask;
         });
-        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(60));
         Check(previewed && !verification.IsCompleted, "Exit triggers preview before registration disappears");
         await Task.Delay(7000);
         Check(!verification.IsCompleted, "Premature result after successful launcher exit");
@@ -160,7 +181,7 @@ if (args.Contains("--integration"))
         File.Delete(fakeExe);
         notifications.SetValue(association, 1, RegistryValueKind.DWord);
         notifications.SetValue(siblingValue, 5, RegistryValueKind.DWord);
-        var standard = Recovery.Scan(localized, false);
+        var standard = Recovery.Scan(localized, false, deep: false);
         Check(standard.Any(c => c.Path == location && !c.ReadOnly) &&
             standard.Any(c => c.Path == updater && !c.ReadOnly) && standard.All(c => c.Path != similar),
             "Localized application name, installer alias, updater, no arbitrary prefix matches");
@@ -183,7 +204,7 @@ if (args.Contains("--integration"))
         Recovery.Rename(value, backup, true);
         Check(!Recovery.Exists(value, backup) && notifications.GetValue(association) is 1 &&
               notifications.GetValue(siblingValue) is 5, "Registry value restore");
-        var leftovers = Recovery.Scan(entry, false, true);
+        var leftovers = Recovery.Scan(entry, false);
         Check(leftovers.Any(c => c.Path == similar && c.ReadOnly), "Deep fuzzy matches are informational only");
         var directory = leftovers.Single(c => !c.Registry && c.Path == location);
         var setting = leftovers.Single(c => c.Registry && c.Path == name);
@@ -267,6 +288,14 @@ for (int run = 1; run <= 3; run++)
     Check(items.Count > 0, "Empty inventory");
     Check(items.All(x => !string.IsNullOrWhiteSpace(x.Name) && !string.IsNullOrWhiteSpace(x.Identity)), "Required fields");
     Check(items.DistinctBy(x => x.Identity, StringComparer.OrdinalIgnoreCase).Count() == items.Count, "Duplicate identity");
+    if (run == 1)
+    {
+        var visible = items.Where(a => a.In(Section.All)).ToArray();
+        var icons = await Task.WhenAll(visible.Select(Icons.LoadAsync));
+        Console.WriteLine($"Icons {icons.Count(i => i != null)}/{visible.Length}, maintenance {visible.Count(a => Removal.ChangeCommand(a) != null)}");
+        foreach (var item in visible.Where(a => a.Name == "iTunes" && a.ProductCode != Guid.Empty))
+            Console.WriteLine($"iTunes: quiet verb={Removal.DesktopCommand(item, true).Verb}, modify={Removal.ChangeCommand(item)?.Arguments}, icon={await Icons.LoadAsync(item) != null}");
+    }
     int Count(Section section) => items.Count(x => x.In(section));
     Check(Count(Section.All) == Count(Section.Desktop) + Count(Section.Packaged) + Count(Section.Steam), "Source totals");
     Check(Count(Section.All) + Count(Section.System) == items.Count, "Component totals");

@@ -16,6 +16,7 @@ internal sealed record InstalledApp(
     string Command = "", string QuietCommand = "", Guid ProductCode = default, string Manifest = "", bool SteamTool = false)
 {
     internal string[] ExecutableNames { get; init; } = [];
+    internal string ModifyCommand { get; init; } = "";
     public string Size => FormatSize(Kilobytes);
     public string Date => Installed == default ? "—" : Installed.ToString("yyyy'/'MM'/'dd");
     public string CompactInfo => $"{Field(Version)} | {Date} | {Field(Publisher)}";
@@ -98,13 +99,20 @@ internal static class Inventory
                 UninstallerType.Unknown => "桌面应用",
                 _ => entry.UninstallerKind.ToString()
             };
+            string modify = "";
+            if (!hidden && steamId == 0 && !string.IsNullOrWhiteSpace(entry.ModifyPath))
+            {
+                using var registration = entry.OpenRegKey(false);
+                if (registration?.GetValue("NoModify")?.ToString() != "1")
+                    modify = (registration?.GetValue("ModifyPath") as string)?.Trim() ?? "";
+            }
             result.Add(new(name, Text(entry.Publisher), Text(entry.DisplayVersion),
                 Math.Max(0, entry.EstimatedSize.GetKbSize()), entry.InstallDate,
                 Text(entry.InstallLocation), entry.RegistryPath, kind,
                 entry.RegistryPath.StartsWith("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase)
                     ? "当前用户" : "所有用户",
                 entry.DisplayIcon ?? "", IsComponent: hidden, SteamId: steamId, Command: command,
-                QuietCommand: entry.QuietUninstallString ?? "", ProductCode: product));
+                QuietCommand: entry.QuietUninstallString ?? "", ProductCode: product) { ModifyCommand = modify });
         }
         return SteamCatalog.Merge(result, SteamCatalog.Read());
     }

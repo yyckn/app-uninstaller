@@ -10,6 +10,10 @@ public partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
+        AdminToggle.IsChecked = StartupAccess.Load();
+        AccessStatus.Text = StartupAccess.IsAdmin()
+            ? "当前以管理员身份运行。关闭开关后，下次启动生效。"
+            : "当前以普通权限运行。部分卸载程序可能单独请求授权。";
         VersionLabel.Text = $"版本 {typeof(App).Assembly.GetName().Version?.ToString(3)}";
         var app = (App)Application.Current;
         foreach (var option in new[] { Follow, Light, Dark })
@@ -19,6 +23,13 @@ public partial class SettingsPage : UserControl
             option.Checked += (_, _) =>
                 SaveError.Visibility = app.ChooseTheme(choice) ? Visibility.Collapsed : Visibility.Visible;
         }
+    }
+
+    private void ToggleAdmin(object sender, RoutedEventArgs e)
+    {
+        var saved = StartupAccess.Save(AdminToggle.IsChecked == true);
+        if (!saved) AdminToggle.IsChecked = StartupAccess.Load();
+        AdminError.Visibility = saved ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OpenProject(object sender, RoutedEventArgs e)

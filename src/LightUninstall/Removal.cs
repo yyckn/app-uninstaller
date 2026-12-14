@@ -42,7 +42,12 @@ internal static class Removal
         {
             string options = quiet ? "/qn" : "";
             return new(Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
-                $"/x {app.ProductCode:B} {options} /norestart") { UseShellExecute = true };
+                $"/x {app.ProductCode:B} {options} /norestart")
+            {
+                UseShellExecute = true,
+                Verb = quiet && app.Identity.StartsWith(@"HKEY_LOCAL_MACHINE\", StringComparison.OrdinalIgnoreCase)
+                    ? "runas" : ""
+            };
         }
 
         if (app.Kind == "Windows Installer (MSI)")
@@ -50,6 +55,29 @@ internal static class Removal
         var command = quiet ? app.QuietCommand : app.Command;
         if (string.IsNullOrWhiteSpace(command))
             throw new InvalidOperationException("该软件仅提供静默卸载。请明确选择静默卸载。");
+        return RegisteredProgram(command);
+    }
+
+    internal static ProcessStartInfo? ChangeCommand(InstalledApp app)
+    {
+        if (!app.IsDesktop || !app.CanUninstall || string.IsNullOrWhiteSpace(app.ModifyCommand)) return null;
+        if (app.ProductCode != Guid.Empty)
+        {
+            // Only use the verified product code. Never pass arbitrary registry arguments to msiexec.
+            var match = System.Text.RegularExpressions.Regex.Match(app.ModifyCommand,
+                """(?i)^"?(?:[^"]*\\)?msiexec(?:\.exe)?"?\s+/i\s*(\{[0-9a-f-]{36}\})$""");
+            if (!match.Success || !Guid.TryParse(match.Groups[1].Value, out var id) || id != app.ProductCode) return null;
+            return new(Path.Combine(Environment.SystemDirectory, "msiexec.exe"), $"/i {id:B}") { UseShellExecute = true };
+        }
+        if (app.Kind == "Windows Installer (MSI)" ||
+            app.ModifyCommand.Equals(app.Command, StringComparison.OrdinalIgnoreCase) ||
+            app.ModifyCommand.Equals(app.QuietCommand, StringComparison.OrdinalIgnoreCase)) return null;
+        try { return RegisteredProgram(app.ModifyCommand); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+
+    private static ProcessStartInfo RegisteredProgram(string command)
+    {
         if (!ProcessStartCommand.TryParse(command, out var parsed))
             throw new InvalidOperationException("无法解析已登记的卸载命令。");
         var path = Environment.ExpandEnvironmentVariables(parsed.FileName);
@@ -170,6 +198,9 @@ internal static class Removal
                     if (!forced && process.ExitCode != 0)
                     {
                         var code = process.ExitCode;
+                        if (code == 1603 && app.ProductCode != Guid.Empty)
+                            return new(quiet ? "Windows Installer 卸载失败（1603），暂不清理。请取消静默卸载后重试，查看安装程序提示。"
+                                : "Windows Installer 卸载失败（1603），暂不清理。请检查管理员权限和安装程序日志。");
                         if (code is 1223 or 1602 or 3010 or 1641 || !app.CanReview) return ExitStatus(code);
                         if (RegistrationGone(app)) return new($"卸载程序返回 {code}，登记已移除", Verified: true);
                         if (preview != null) await preview();

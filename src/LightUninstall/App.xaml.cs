@@ -14,9 +14,15 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (StartupAccess.TryRelaunch(StartupAccess.Load(), StartupAccess.IsAdmin(), e.Args, ProcessStart))
+        {
+            Shutdown();
+            return;
+        }
+        StartupUri = new Uri("MainWindow.xaml", UriKind.Relative);
+        Environment.SetEnvironmentVariable("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY", AppContext.BaseDirectory);
         if (typeof(App).Assembly.GetManifestResourceNames().Contains("Microsoft.Windows.SDK.NET.br"))
         {
-            Environment.SetEnvironmentVariable("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY", AppContext.BaseDirectory);
             System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += LoadProjection;
         }
         base.OnStartup(e);
@@ -25,6 +31,12 @@ public partial class App : Application
         ApplyTheme();
         SystemEvents.UserPreferenceChanged += PreferenceChanged;
         Activated += AppActivated;
+    }
+
+    private static bool ProcessStart(System.Diagnostics.ProcessStartInfo start)
+    {
+        using var child = System.Diagnostics.Process.Start(start);
+        return child != null;
     }
 
     private static System.Reflection.Assembly? LoadProjection(

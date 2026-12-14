@@ -9,6 +9,27 @@ public partial class DetailsPage : UserControl
     {
         InitializeComponent();
         DataContext = app;
+        if (Removal.ChangeCommand(app) != null) ChangeButton.Visibility = Visibility.Visible;
+    }
+
+    private async void Change(object sender, RoutedEventArgs e)
+    {
+        var app = (InstalledApp)DataContext;
+        ChangeButton.IsEnabled = false;
+        Message.Text = "";
+        try
+        {
+            var current = await Task.Run(() => Inventory.Desktop().SingleOrDefault(x => x.Identity == app.Identity));
+            if (current == null || current.Name != app.Name || current.ProductCode != app.ProductCode ||
+                current.ModifyCommand != app.ModifyCommand || current.Version != app.Version ||
+                Removal.ChangeCommand(current) is not { } start)
+                throw new InvalidOperationException("应用登记已变化，请刷新后重试。");
+            if (!IsLoaded) return;
+            using var process = System.Diagnostics.Process.Start(start);
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { Message.Text = "已取消授权。"; }
+        catch (Exception ex) { Message.Text = ex.Message; }
+        finally { ChangeButton.IsEnabled = true; }
     }
 
     internal event Action<bool>? RemovalRequested;

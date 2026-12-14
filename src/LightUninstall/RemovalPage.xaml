@@ -34,8 +34,7 @@
       </ListBox>
       <StackPanel Grid.Row="1" Margin="0,16,0,0" x:Name="Options">
         <TextBlock x:Name="ScanHint" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                   Text="卸载程序退出后自动执行标准扫描，确认后才会清理。"/>
-        <CheckBox x:Name="Deep" IsChecked="False"><TextBlock TextWrapping="Wrap" Text="深度扫描更多残留（包括服务、计划任务等，耗时更长）"/></CheckBox>
+                   Text="卸载程序退出后自动执行深度扫描，确认后才会清理。"/>
         <CheckBox x:Name="Quiet"
                   ToolTip="使用软件登记的静默卸载命令或 Windows Installer 的无界面模式，仍可能需要管理员授权。"><TextBlock TextWrapping="Wrap" Text="支持时使用静默卸载，其他项目仍会显示卸载界面"/></CheckBox>
       </StackPanel>

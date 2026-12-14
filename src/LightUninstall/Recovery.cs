@@ -132,7 +132,7 @@ internal static class Recovery
         return matches.ToList();
     }
 
-    internal static List<Candidate> Scan(InstalledApp app, bool force, bool deep = false, bool preview = false,
+    internal static List<Candidate> Scan(InstalledApp app, bool force, bool deep = true, bool preview = false,
         CancellationToken token = default)
     {
         if (!app.IsDesktop || app.IsComponent || (force && !app.CanReview)) return [];

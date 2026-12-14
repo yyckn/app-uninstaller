@@ -106,6 +106,47 @@
                      Text="主题已切换，但无法保存。请检查当前用户的本地应用数据目录是否可写。" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
+      <TextBlock Text="启动与权限" FontWeight="SemiBold" FontSize="14" Margin="0,24,0,8"/>
+      <Border Style="{StaticResource Card}" Padding="16">
+        <StackPanel>
+          <DockPanel>
+            <ToggleButton x:Name="AdminToggle" DockPanel.Dock="Right" Width="42" Height="28"
+                          Margin="12,0,0,0" Click="ToggleAdmin" AutomationProperties.Name="启动时请求管理员权限"
+                          AutomationProperties.HelpText="{Binding Text, ElementName=AdminHelp}">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Grid Background="Transparent">
+                    <Border x:Name="Track" Height="20" CornerRadius="10" BorderThickness="1"
+                            BorderBrush="{DynamicResource TextFillColorSecondaryBrush}" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                      <Ellipse x:Name="Thumb" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left"
+                               Fill="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </Border>
+                  </Grid>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+                      <Setter TargetName="Track" Property="BorderBrush" Value="Transparent"/>
+                      <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                      <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+                    </Trigger>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Thumb" Property="Width" Value="14"/>
+                      <Setter TargetName="Thumb" Property="Height" Value="14"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
+            <TextBlock Text="&#xEA18;" Style="{StaticResource Symbol}" FontSize="20" Margin="0,0,16,0" VerticalAlignment="Center"/>
+            <TextBlock Text="启动时请求管理员权限" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock x:Name="AdminHelp" Style="{StaticResource Muted}" TextWrapping="Wrap" TextTrimming="None" Margin="36,6,0,0"
+                     Text="开启后，从下次启动起，轻卸会向 Windows 请求管理员权限。授权后，整个应用都将以管理员身份运行，方便卸载软件和清理受保护目录中的残留。取消授权仍可正常打开轻卸。"/>
+          <TextBlock x:Name="AccessStatus" Style="{StaticResource Muted}" TextWrapping="Wrap" TextTrimming="None" Margin="36,6,0,0"/>
+          <TextBlock x:Name="AdminError" Visibility="Collapsed" TextWrapping="Wrap" Margin="36,6,0,0"
+                     Foreground="{DynamicResource SystemFillColorCriticalBrush}" Text="无法保存权限设置，请检查当前用户的本地应用数据目录是否可写。"/>
+        </StackPanel>
+      </Border>
       <TextBlock Text="关于" FontWeight="SemiBold" FontSize="14" Margin="0,24,0,8"/>
       <Border Style="{StaticResource Card}">
         <StackPanel>

@@ -16,6 +16,7 @@
         <DockPanel Margin="0,24,0,16">
           <StackPanel DockPanel.Dock="{DynamicResource ActionDock}" Orientation="Horizontal" VerticalAlignment="Center" Margin="{DynamicResource ActionMargin}">
             <Button Content="打开位置" Click="OpenLocation" Margin="0,0,8,0"/>
+            <Button x:Name="ChangeButton" Content="更改" Visibility="Collapsed" Click="Change" Margin="0,0,8,0"/>
             <Button Content="强制清理" IsEnabled="{Binding CanReview}" Click="ForceReview" ToolTip="扫描文件和设置项，确认后清理，不运行卸载程序" Margin="0,0,8,0"/>
             <Button Content="卸载" Style="{DynamicResource AccentButtonStyle}" IsEnabled="{Binding CanUninstall}" Click="Uninstall" MinWidth="96"/>
           </StackPanel>

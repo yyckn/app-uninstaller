@@ -159,6 +159,7 @@ public partial class MainWindow : Window
     {
         if (loading) return;
         loading = true;
+        Icons.Reset();
         Refresh.IsEnabled = false;
         Batch.IsEnabled = false;
         Status.Text = "正在刷新…";
@@ -391,8 +392,8 @@ public partial class MainWindow : Window
     private static async void LoadIcon(Image image)
     {
         image.Source = null;
-        if (image.DataContext is not InstalledApp app || app.IconPath.Length == 0) return;
-        var icon = await Icons.LoadAsync(app.IconPath);
+        if (image.DataContext is not InstalledApp app) return;
+        var icon = await Icons.LoadAsync(app);
         if (ReferenceEquals(image.DataContext, app)) image.Source = icon;
     }
 
