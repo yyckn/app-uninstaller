@@ -151,5 +151,5 @@ internal static class Inventory
         return result;
     }
 
-    private static string Text(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value.Trim();
+    private static string Text(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value!.Trim();
 }

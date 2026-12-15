@@ -6,7 +6,7 @@ internal static class HistoryChecks
 {
     internal static void Run()
     {
-        var folder = Directory.CreateTempSubdirectory("LightUninstallHistory-");
+        var folder = TestEnvironment.TempFolder("LightUninstallHistory-");
         string journal = Path.Combine(folder.FullName, "history.jsonl");
         try
         {

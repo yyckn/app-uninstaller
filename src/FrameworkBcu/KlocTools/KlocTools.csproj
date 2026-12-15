@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Klocman</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="$(Source)Sorters\ColumnSorter.cs;$(Source)Tools\CompressionTools.cs;$(Source)Forms\ProcessWaiter*.cs" />
+    <Compile Remove="$(Source)Extensions\StringExtensions.cs" />
+    <Compile Include="$(IntermediateOutputPath)StringExtensions.net48.cs" />
+    <EmbeddedResource Remove="$(Source)Forms\ProcessWaiter*.resx" />
+  </ItemGroup>
+  <!-- On Framework, BCU's extension would call itself because string.Contains lacks StringComparison. -->
+  <Target Name="PrepareFrameworkStringExtensions" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <CompatSource>$([System.IO.File]::ReadAllText('$(Source)Extensions\StringExtensions.cs').Replace('return value.Contains(str, comparisonType)', 'return value.IndexOf(str, comparisonType) &gt;= 0'))</CompatSource>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)StringExtensions.net48.cs"
+                      Lines="$([MSBuild]::Escape($(CompatSource)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

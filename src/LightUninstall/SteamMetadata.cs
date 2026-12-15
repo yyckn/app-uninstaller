@@ -44,7 +44,7 @@ internal static class SteamMetadata
                         {
                             var text = data.AsSpan(start + marker.Length);
                             int length = text.IndexOf((byte)0);
-                            if (length is > 0 and < 32 && Encoding.UTF8.GetString(text[..length]).ToLowerInvariant()
+                            if (length is > 0 and < 32 && Encoding.UTF8.GetString(data, start + marker.Length, length).ToLowerInvariant()
                                 is "application" or "tool" or "software" or "music" or "video" or "dlc")
                             {
                                 foreach (var game in byId[id])

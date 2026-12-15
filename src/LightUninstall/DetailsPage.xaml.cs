@@ -45,7 +45,11 @@ public partial class DetailsPage : UserControl
                 throw new System.IO.DirectoryNotFoundException("没有可用的本地安装目录。");
             var start = new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
+#if NETFRAMEWORK
+            start.Arguments = "\"" + System.IO.Path.GetFullPath(app.Location).TrimEnd('\\') + "\\\\\"";
+#else
             start.ArgumentList.Add(System.IO.Path.GetFullPath(app.Location));
+#endif
             System.Diagnostics.Process.Start(start);
         }
         catch (Exception ex) { Message.Text = ex.Message; }

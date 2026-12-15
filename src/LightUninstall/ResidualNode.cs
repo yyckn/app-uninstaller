@@ -1,10 +1,11 @@
 using System.ComponentModel;
 using System.IO;
-using Microsoft.VisualBasic.FileIO;
+using System.Diagnostics;
 
 namespace LightUninstall;
 
 internal enum ResidualKind { Application, Category, Folder, File, Registry, Information }
+internal enum FileDisposal { Recycle, Permanent }
 
 internal sealed class ResidualNode : INotifyPropertyChanged
 {
@@ -105,8 +106,10 @@ internal sealed class ResidualNode : INotifyPropertyChanged
         if (entry is FileInfo file) length = file.Length;
     }
 
-    internal static ResidualNode Build(string app, IEnumerable<Candidate> matches, CancellationToken token, out int skipped)
+    internal static ResidualNode Build(string app, IEnumerable<Candidate> matches, CancellationToken token, out int skipped,
+        HashSet<string>? seen = null)
     {
+        seen ??= new(StringComparer.OrdinalIgnoreCase);
         var group = new ResidualNode(app);
         int remaining = 100_000, omitted = 0;
         foreach (var section in matches.GroupBy(m => m.Group).OrderBy(g => g.First().ReadOnly))
@@ -115,7 +118,10 @@ internal sealed class ResidualNode : INotifyPropertyChanged
             foreach (var item in section)
             {
                 token.ThrowIfCancellationRequested();
-                if (item.Registry || item.ReadOnly) category.Append(new(category, item, null));
+                if (item.Registry || item.ReadOnly)
+                {
+                    if (seen.Add(item.Display)) category.Append(new(category, item, null));
+                }
                 else Add(category, item, item.SingleFile ? new FileInfo(item.Path) : new DirectoryInfo(item.Path), 0);
             }
             category.CanSelect = category.selectableChildren > 0;
@@ -132,8 +138,12 @@ internal sealed class ResidualNode : INotifyPropertyChanged
             try
             {
                 if (remaining <= 0 || depth > 80 || !entry.Exists || (entry.Attributes & FileAttributes.ReparsePoint) != 0 ||
-                    entry.Name.EndsWith('.') || entry.Name.EndsWith(' ') || entry.Name.Contains(':'))
+                    entry.Name.EndsWith(".", StringComparison.Ordinal) || entry.Name.EndsWith(" ", StringComparison.Ordinal) ||
+                    entry.Name.IndexOf(':') >= 0)
                 { omitted++; return; }
+                // Matching directories can overlap, even across a batch. A file must only
+                // have one checkbox so deselecting it cannot leave another copy selected.
+                if (!seen.Add(entry.FullName)) return;
                 var node = new ResidualNode(parent, root, entry);
                 parent.Append(node);
                 remaining--;
@@ -171,10 +181,12 @@ internal sealed class ResidualNode : INotifyPropertyChanged
     }
 
     internal CleanupResult Clean(InstalledApp app, bool force, bool deep, CancellationToken token,
-        IProgress<string>? progress = null)
+        IProgress<string>? progress = null, FileDisposal disposal = FileDisposal.Recycle)
     {
         if (Kind != ResidualKind.Application) throw new InvalidOperationException();
-        var result = new CleanupResult();
+        if (disposal is not (FileDisposal.Recycle or FileDisposal.Permanent))
+            throw new ArgumentOutOfRangeException(nameof(disposal));
+        var result = new CleanupResult(disposal);
         ScanResult scan;
         try
         {
@@ -193,6 +205,7 @@ internal sealed class ResidualNode : INotifyPropertyChanged
             return result;
         }
         var allowed = scan.Items.Where(c => !c.ReadOnly).ToHashSet();
+        var elapsed = Stopwatch.StartNew();
         long nextUpdate = 0;
         foreach (var root in children.SelectMany(group => group.children).Where(c => c.CanSelect && c.Selected != false))
         {
@@ -217,25 +230,19 @@ internal sealed class ResidualNode : INotifyPropertyChanged
                     {
                         node.ValidatePath();
                         if (token.IsCancellationRequested) break;
-                        if (node.Kind == ResidualKind.File)
-                        {
-                            FileSystem.DeleteFile(node.Display, UIOption.OnlyErrorDialogs,
-                                RecycleOption.SendToRecycleBin, UICancelOption.ThrowException);
-                            result.Files++;
-                        }
-                        else
-                        {
-                            // Never recursively remove unselected, inaccessible or newly created children.
-                            Directory.Delete(node.Display, recursive: false);
-                            result.Folders++;
-                        }
+                        bool folder = node.Kind == ResidualKind.Folder;
+                        if (disposal == FileDisposal.Recycle) RecycleBin.Move(node.Display, folder);
+                        else if (folder) Directory.Delete(node.Display, recursive: false);
+                        else File.Delete(node.Display);
+                        if (folder) result.Folders++;
+                        else result.Files++;
                     }
                 }
                 catch (OperationCanceledException) { result.Cancelled = true; return result; }
                 catch (Exception ex) { result.Fail(node.Display, ex.Message); }
-                if (progress != null && !token.IsCancellationRequested && Environment.TickCount64 >= nextUpdate)
+                if (progress != null && !token.IsCancellationRequested && elapsed.ElapsedMilliseconds >= nextUpdate)
                 {
-                    nextUpdate = Environment.TickCount64 + 250;
+                    nextUpdate = elapsed.ElapsedMilliseconds + 250;
                     progress.Report($"正在清理，已处理 {result.Files + result.Folders + result.Keys} 项，失败 {result.Failed} 项");
                 }
             }
@@ -247,6 +254,8 @@ internal sealed class ResidualNode : INotifyPropertyChanged
 
 internal sealed class CleanupResult
 {
+    internal FileDisposal Disposal { get; }
+    internal CleanupResult(FileDisposal disposal = FileDisposal.Recycle) => Disposal = disposal;
     internal int Files, Folders, Keys, Failed;
     internal bool Cancelled;
     private readonly List<string> errors = [];
@@ -256,8 +265,13 @@ internal sealed class CleanupResult
         if (errors.Count < 8) errors.Add($"{path}  ·  {error}");
     }
 
-    public override string ToString() =>
-        $"已删除 {Files} 个文件、{Folders} 个空文件夹，已隔离 {Keys} 个注册表项。" +
-        (Cancelled ? "已取消后续删除。" : "") +
-        (Failed == 0 ? "" : $"\n有 {Failed} 项未能处理。\n" + string.Join("\n", errors));
+    public override string ToString()
+    {
+        var action = Disposal == FileDisposal.Recycle ? "已移至回收站" : "已永久删除";
+        var summary = Files + Folders > 0 ? $"{action} {Files} 个文件、{Folders} 个空文件夹。" : "";
+        if (Keys > 0) summary += $"已隔离 {Keys} 个注册表项。";
+        if (summary.Length == 0) summary = "未清理任何项目。";
+        return summary + (Cancelled ? "已停止后续清理。" : "") +
+            (Failed == 0 ? "" : $"\n有 {Failed} 项未能处理。\n" + string.Join("\n", errors));
+    }
 }

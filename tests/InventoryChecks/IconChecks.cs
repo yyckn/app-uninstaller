@@ -7,7 +7,7 @@ internal static class IconChecks
 {
     internal static void Run()
     {
-        var root = Directory.CreateTempSubdirectory("LightUninstallIcons-");
+        var root = TestEnvironment.TempFolder("LightUninstallIcons-");
         var package = root.CreateSubdirectory("Package");
         var assets = package.CreateSubdirectory("Assets");
         var manifest = Path.Combine(package.FullName, "AppxManifest.xml");

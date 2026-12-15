@@ -36,11 +36,13 @@ internal static class RemovalChecks
         page.Report.Text = "扫描完成\n";
         page.ShowReview([(app, note)], 0);
         if (page.Title != "残留线索" || page.Run.Visibility != Visibility.Collapsed ||
+            page.DisposalOptions.Visibility != Visibility.Collapsed ||
             page.Run.IsEnabled || (string)page.Cancel.Content != "完成" || !page.Prompt.Text.Contains("仅供查看"))
             throw new InvalidOperationException("Read-only matches must not offer cleanup");
         Click(page.ViewReport);
         Click(page.ViewReport);
-        if (page.Run.Visibility != Visibility.Collapsed || page.Title != "残留线索")
+        if (page.Run.Visibility != Visibility.Collapsed || page.Title != "残留线索" ||
+            page.DisposalOptions.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Read-only review became actionable");
         Click(page.Cancel);
         if (page.Report.Text.Contains("已跳过") || page.ViewReport.Visibility != Visibility.Collapsed ||
@@ -52,6 +54,8 @@ internal static class RemovalChecks
         review.Report.Text = "示例应用  ·  已取消\n";
         review.ShowReview([(app, tree)], 1);
         tree.Selected = true;
+        if (review.DisposalOptions.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Registry-only cleanup must not offer file disposal choices");
         var size = new Size(380, 372);
         review.Measure(size);
         review.Arrange(new Rect(size));
@@ -61,14 +65,16 @@ internal static class RemovalChecks
             throw new InvalidOperationException("Review buttons must fit in the compact layout");
         Click(review.ViewReport);
         if (review.ReportView.Visibility != Visibility.Visible || review.Candidates.Visibility != Visibility.Collapsed ||
-            review.Cancel.Visibility != Visibility.Collapsed || review.Run.Visibility != Visibility.Collapsed)
+            review.Cancel.Visibility != Visibility.Collapsed || review.Run.Visibility != Visibility.Collapsed ||
+            review.DisposalOptions.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Report should not offer actions on hidden selections");
         Click(review.Run);
         if (!review.TryReturnToReview() || review.TryReturnToReview() || !review.Run.IsEnabled ||
-            review.Run.Visibility != Visibility.Visible || tree.Selected != true || !review.Report.Text.Contains("已取消"))
+            review.Run.Visibility != Visibility.Visible || tree.Selected != true || !review.Report.Text.Contains("已取消") ||
+            review.DisposalOptions.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Returning to the tree must preserve the report and selections");
         var cancelled = tree.Clean(app, false, true, new CancellationToken(true));
-        if (!cancelled.Cancelled || cancelled.Keys != 0 || cancelled.Failed != 0)
+        if (!cancelled.Cancelled || cancelled.Keys != 0 || cancelled.Failed != 0 || cancelled.Disposal != FileDisposal.Recycle)
             throw new InvalidOperationException("Stop before validation");
     }
 }

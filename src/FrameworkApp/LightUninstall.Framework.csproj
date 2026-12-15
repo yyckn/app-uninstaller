@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Version.props" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>LightUninstall</RootNamespace>
+    <AssemblyName>LightUninstall</AssemblyName>
+    <Product>轻卸</Product>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>..\LightUninstall\app.manifest</ApplicationManifest>
+    <WindowsSdkVersion Condition="'$(WindowsSdkVersion)' == ''">10.0.26100.0</WindowsSdkVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="..\LightUninstall\App.xaml" Link="App.xaml" />
+    <Page Include="..\LightUninstall\*.xaml" Exclude="..\LightUninstall\App.xaml" Link="%(Filename)%(Extension)" />
+    <Compile Include="..\LightUninstall\*.cs" Exclude="..\LightUninstall\TallTitleBar.cs" Link="%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="InventoryChecks" />
+    <ProjectReference Include="..\FrameworkBcu\UninstallTools.csproj" />
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    <PackageReference Include="PolySharp" Version="1.17.1" PrivateAssets="all" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="Windows" HintPath="$(MSBuildProgramFiles32)\Windows Kits\10\UnionMetadata\$(WindowsSdkVersion)\Windows.winmd" Private="false" />
+    <Reference Include="System.Runtime.WindowsRuntime" HintPath="$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319\System.Runtime.WindowsRuntime.dll" Private="false" />
+    <EmbeddedResource Include="..\..\vendor\BCU\Licence.txt;..\..\vendor\BCU\NOTICE" LogicalName="BCU.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="EmbedFrameworkLibraries" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <EmbeddedResource Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.DestinationSubDirectory)' == ''">
+        <LogicalName>Libraries.%(Filename)%(Extension)</LogicalName>
+        <WithCulture>false</WithCulture>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
+</Project>

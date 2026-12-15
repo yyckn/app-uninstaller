@@ -46,7 +46,7 @@ internal sealed class UninstallerWait(Process process, string executable)
     internal void End()
     {
         if (Forced || process.HasExited) return;
-        process.Kill(entireProcessTree: false);
+        process.Kill();
         Forced = true;
     }
 }
@@ -125,7 +125,7 @@ internal static class Removal
 
     internal static bool StillRegistered(string identity)
     {
-        var parts = identity.Split('\\', 2);
+        var parts = identity.Split(['\\'], 2);
         var hive = parts[0] switch
         {
             "HKEY_CURRENT_USER" => Registry.CurrentUser,

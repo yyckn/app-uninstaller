@@ -40,7 +40,7 @@ internal static class StartupAccess
 
     internal static bool TryRelaunch(bool enabled, bool elevated, string[] args, Func<ProcessStartInfo, bool> launch)
     {
-        if (!enabled || elevated || args.Contains(Attempted) || Environment.ProcessPath is not { } exe ||
+        if (!enabled || elevated || args.Contains(Attempted) || LocalFiles.ExecutablePath is not { } exe ||
             Path.GetFileName(exe).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase)) return false;
         try
         {

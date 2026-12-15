@@ -146,7 +146,7 @@ public partial class MainWindow : Window
         const int minIconPadding = 6;
         var showIcons = spare >= nav.Icons + 2 * minIconPadding * nav.Count;
         var icons = Visible(showIcons);
-        var padding = Math.Clamp(Math.Floor((spare - (showIcons ? nav.Icons : 0)) / (2 * nav.Count)), 0, 12);
+        var padding = Math.Max(0, Math.Min(12, Math.Floor((spare - (showIcons ? nav.Icons : 0)) / (2 * nav.Count))));
         var inset = new Thickness(padding, 0, padding, 0);
         if (!Equals(resources["TopNavIcons"], icons)) resources["TopNavIcons"] = icons;
         if (!Equals(resources["TopNavPadding"], inset)) resources["TopNavPadding"] = inset;

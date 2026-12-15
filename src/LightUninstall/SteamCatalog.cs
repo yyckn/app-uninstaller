@@ -4,32 +4,31 @@ using Microsoft.Win32;
 
 namespace LightUninstall;
 
-internal static partial class SteamCatalog
+internal static class SteamCatalog
 {
     internal const uint Redistributables = 228980;
 
-    [GeneratedRegex(@"^Steam App (\d+)$|steam://uninstall/(\d+)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex SteamEntry();
+    private static readonly Regex SteamEntry = new(@"^Steam App (\d+)$|steam://uninstall/(\d+)\b", RegexOptions.IgnoreCase);
 
-    [GeneratedRegex("""^\s*"([^"]+)"\s*"((?:\\.|[^"\\])*)"[ \t]*""", RegexOptions.Multiline)]
-    private static partial Regex Pair();
+    private static readonly Regex Pair = new("""^\s*"([^"]+)"\s*"((?:\\.|[^"\\])*)"[ \t]*""", RegexOptions.Multiline);
 
     internal static uint ReadId(string key, string? command)
     {
-        var match = SteamEntry().Match(key);
-        if (!match.Success) match = SteamEntry().Match(command ?? "");
+        var match = SteamEntry.Match(key);
+        if (!match.Success) match = SteamEntry.Match(command ?? "");
         return uint.TryParse(match.Groups[1].Value + match.Groups[2].Value, out var value) ? value : 0;
     }
 
     private static IEnumerable<KeyValuePair<string,string>> Pairs(string file)
     {
         if (!File.Exists(file) || new FileInfo(file).Length > 8_000_000) yield break;
-        foreach (Match m in Pair().Matches(File.ReadAllText(file)))
+        foreach (Match m in Pair.Matches(File.ReadAllText(file)))
             yield return new(m.Groups[1].Value, m.Groups[2].Value.Replace(@"\\", @"\").Replace("\\\"", "\""));
     }
 
-    internal static bool Local(string? path) => !string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path) &&
-        path[1] == ':' && new DriveInfo(path[..1]).DriveType == DriveType.Fixed;
+    internal static bool Local(string? path) => path is { Length: >= 3 } && path[1] == ':' &&
+        path[2] is '\\' or '/' && path[0] is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') &&
+        new DriveInfo(path[..1]).DriveType == DriveType.Fixed;
 
     internal static IEnumerable<string> Roots()
     {

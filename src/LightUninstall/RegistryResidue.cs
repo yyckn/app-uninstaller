@@ -22,7 +22,13 @@ internal static class RegistryResidue
     {
         var data = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         if (data is not (string or int)) return null;
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{key.GetValueKind(name)}\0{data}")));
+        var bytes = Encoding.UTF8.GetBytes($"{key.GetValueKind(name)}\0{data}");
+#if NETFRAMEWORK
+        using var sha = SHA256.Create();
+        return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "");
+#else
+        return Convert.ToHexString(SHA256.HashData(bytes));
+#endif
     }
 
     private static (string Parent, string Leaf) Address(Candidate item)

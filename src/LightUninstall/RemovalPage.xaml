@@ -4,6 +4,13 @@
   <DockPanel Margin="0,0,0,8">
     <TextBlock DockPanel.Dock="Top" x:Name="Prompt" Margin="0,8,0,16" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
     <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+      <WrapPanel x:Name="DisposalOptions" Visibility="Collapsed" Margin="0,0,0,6">
+        <TextBlock Text="文件处理方式" VerticalAlignment="Center" Margin="0,0,16,0"/>
+        <RadioButton x:Name="RecycleChoice" Content="移至回收站" GroupName="FileDisposal" IsChecked="True"
+                     VerticalAlignment="Center" Margin="0,0,16,0" Checked="DisposalChanged"/>
+        <RadioButton x:Name="PermanentChoice" Content="永久删除" GroupName="FileDisposal"
+                     VerticalAlignment="Center" Checked="DisposalChanged"/>
+      </WrapPanel>
       <TextBlock x:Name="Message" Style="{StaticResource InlineMessage}" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
       <ProgressBar x:Name="Progress" Height="4" Margin="0,0,0,12" Visibility="Collapsed"/>
       <Button x:Name="EndProcess" Content="已卸载完成？强制结束卸载进程" HorizontalAlignment="Left"

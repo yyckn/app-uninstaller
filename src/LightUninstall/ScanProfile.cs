@@ -16,7 +16,6 @@ internal sealed partial class ScanProfile
     private readonly HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Candidate> hits = new(StringComparer.OrdinalIgnoreCase);
     private static readonly string[] Components = ["Updater", "Update", "Mini", "Launcher", "Helper", "CrashReporter"];
-    private static readonly EnumerationOptions Shallow = new() { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
     internal List<Candidate> Results => hits.Values.ToList();
 
     internal static InstalledApp Capture(InstalledApp app)
@@ -30,13 +29,13 @@ internal sealed partial class ScanProfile
         });
         Try(() =>
         {
-            if (!SteamCatalog.Local(app.Location) || !Recovery.IsSpecific(Path.GetFileName(Path.TrimEndingDirectorySeparator(app.Location))) ||
+            if (!SteamCatalog.Local(app.Location) || !Recovery.IsSpecific(Path.GetFileName(LocalFiles.TrimDirectory(app.Location))) ||
                 !NoLinks(app.Location)) return;
-            foreach (var exe in Directory.EnumerateFiles(app.Location, "*.exe", Shallow).Take(128))
+            foreach (var exe in LocalFiles.Files(app.Location, "*.exe").Take(128))
             {
                 var stem = Path.GetFileNameWithoutExtension(exe);
                 if (Usable(stem) && !stem.StartsWith("unins", StringComparison.OrdinalIgnoreCase) &&
-                    (Normalize(stem) == Normalize(Path.GetFileName(Path.TrimEndingDirectorySeparator(app.Location))) ||
+                    (Normalize(stem) == Normalize(Path.GetFileName(LocalFiles.TrimDirectory(app.Location))) ||
                      Normalize(stem) == Normalize(app.Name) || SameProduct(exe, app)))
                     executables.Add(Path.GetFileName(exe));
             }
@@ -80,7 +79,7 @@ internal sealed partial class ScanProfile
         AddName(Regex.Replace(app.Name, @"(?i)\s+(?:版本\s*|v)?\d+(?:\.\d+)+(?:\s+\(x(?:64|86)\))?$", ""));
         if (SteamCatalog.Local(app.Location))
         {
-            string location = Path.TrimEndingDirectorySeparator(app.Location);
+            string location = LocalFiles.TrimDirectory(app.Location);
             var leaf = Path.GetFileName(location);
             if (Usable(leaf) && !Shared(location))
             {
@@ -98,7 +97,7 @@ internal sealed partial class ScanProfile
         if (!Usable(name)) return;
         var id = Normalize(name);
         if (others.Any(a => Normalize(a.Name).Contains(id, StringComparison.Ordinal) ||
-            (SteamCatalog.Local(a.Location) && Normalize(Path.GetFileName(Path.TrimEndingDirectorySeparator(a.Location))) == id))) return;
+            (SteamCatalog.Local(a.Location) && Normalize(Path.GetFileName(LocalFiles.TrimDirectory(a.Location))) == id))) return;
         if (id == Normalize(app.Publisher) && id != Normalize(app.Name)) return;
         ids.Add(id);
     }
@@ -147,7 +146,7 @@ internal sealed partial class ScanProfile
         Stage("正在扫描应用文件和文件夹…");
         foreach (var root in Recovery.Roots().Where(SteamCatalog.Local).Distinct(StringComparer.OrdinalIgnoreCase))
             Try(() => Directories(root, false));
-        var original = Path.TrimEndingDirectorySeparator(app.Location);
+        var original = LocalFiles.TrimDirectory(app.Location);
         if (paths.Contains(original) && Directory.Exists(original) && !hits.ContainsKey(original))
         {
             if (Recovery.SafeDirectory(original, others, installed: true))
@@ -164,7 +163,7 @@ internal sealed partial class ScanProfile
     {
         token.ThrowIfCancellationRequested();
         if (!NoLinks(root)) return;
-        foreach (string path in Directory.EnumerateDirectories(root, "*", Shallow))
+        foreach (string path in LocalFiles.Folders(root))
         {
             token.ThrowIfCancellationRequested();
             string leaf = Path.GetFileName(path);
@@ -194,12 +193,8 @@ internal sealed partial class ScanProfile
             {
                 string root = Environment.GetFolderPath(folder);
                 if (!SteamCatalog.Local(root) || !NoLinks(root)) return;
-                var options = new EnumerationOptions
-                {
-                    IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 4,
-                    RecurseSubdirectories = folder is Environment.SpecialFolder.Programs or Environment.SpecialFolder.CommonPrograms
-                };
-                foreach (var link in Directory.EnumerateFiles(root, "*.lnk", options))
+                bool nested = folder is Environment.SpecialFolder.Programs or Environment.SpecialFolder.CommonPrograms;
+                foreach (var link in LocalFiles.Files(root, "*.lnk", nested ? 4 : 0))
                 {
                     token.ThrowIfCancellationRequested();
                     Try(() =>

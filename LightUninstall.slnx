@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="src/FrameworkApp/LightUninstall.Framework.csproj" />
+  <Project Path="tests/FrameworkChecks/FrameworkChecks.csproj" />
   <Project Path="src/LightUninstall/LightUninstall.csproj" />
   <Project Path="tests/InventoryChecks/InventoryChecks.csproj" />
 </Solution>

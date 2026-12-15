@@ -73,8 +73,8 @@ internal static class Recovery
 
     internal static bool Overlap(string a, string b)
     {
-        a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)) + "\\";
-        b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)) + "\\";
+        a = LocalFiles.TrimDirectory(Path.GetFullPath(a)) + "\\";
+        b = LocalFiles.TrimDirectory(Path.GetFullPath(b)) + "\\";
         return a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -88,7 +88,7 @@ internal static class Recovery
             !(vendorChild || roots.Contains(parentPath, StringComparer.OrdinalIgnoreCase)) ||
             !path.Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) ||
             Overlap(path, AppContext.BaseDirectory) || Overlap(path, Folder) ||
-            (Environment.ProcessPath is { } executable && Overlap(path, executable))) return false;
+            (LocalFiles.ExecutablePath is { } executable && Overlap(path, executable))) return false;
         for (var parent = new DirectoryInfo(path); parent != null; parent = parent.Parent)
             if ((parent.Attributes & FileAttributes.ReparsePoint) != 0) return false;
         return others.All(other => !SteamCatalog.Local(other.Location) || !Overlap(other.Location, path));
@@ -122,13 +122,12 @@ internal static class Recovery
             }
         }
         // Also check one vendor level, without walking through junctions or user files.
-        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var root in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
         {
             token.ThrowIfCancellationRequested();
             var path = Environment.GetFolderPath(root);
             if (!SteamCatalog.Local(path) || !Directory.Exists(path)) continue;
-            foreach (var vendor in Directory.EnumerateDirectories(path, "*", options))
+            foreach (var vendor in LocalFiles.Folders(path))
             {
                 token.ThrowIfCancellationRequested();
                 foreach (var label in names)
@@ -188,8 +187,9 @@ internal static class Recovery
             stream.Seek(-1, SeekOrigin.End);
             if (stream.ReadByte() != '\n') stream.WriteByte((byte)'\n');
         }
-        stream.Write(data);
-        stream.Write("\r\n"u8);
+        stream.Write(data, 0, data.Length);
+        stream.WriteByte((byte)'\r');
+        stream.WriteByte((byte)'\n');
         stream.Flush(flushToDisk: true);
     }
 
@@ -273,10 +273,8 @@ internal static class Recovery
         if (!entry.Recyclable) throw new InvalidOperationException("目录备份不存在。");
         var path = Sibling(entry.Item!, entry.Backup!);
         if (!SafeDirectory(path, Inventory.Desktop(), true)) throw new InvalidOperationException("无法安全移除该备份。");
-        Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path,
-            Microsoft.VisualBasic.FileIO.UIOption.AllDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin,
-            Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
-        return LogCompletion(entry, "已交由 Windows 清理");
+        RecycleBin.MoveQuarantine(path);
+        return LogCompletion(entry, "已移至回收站");
     }
 
     internal static string Restore(LogItem entry)

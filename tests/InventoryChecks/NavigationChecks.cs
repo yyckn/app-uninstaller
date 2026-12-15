@@ -24,18 +24,31 @@ internal static class NavigationChecks
 
     private static void CheckThemes(App app, MainWindow window)
     {
-#pragma warning disable WPF0001
-        foreach (var theme in new[] { ThemeMode.Light, ThemeMode.Dark })
+        Color? light = null;
+        foreach (bool dark in new[] { false, true })
         {
-            app.ThemeMode = theme;
+#if NETFRAMEWORK
+            FrameworkTheme.Apply(dark);
+#else
+#pragma warning disable WPF0001
+            app.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
+#pragma warning restore WPF0001
+#endif
             if (window.TryFindResource("ControlCornerRadius") is not CornerRadius radius || radius.TopLeft != 4 ||
                 window.TryFindResource("AccentButtonStyle") is not Style ||
-                window.TryFindResource("CardBackgroundFillColorDefaultBrush") is not System.Windows.Media.Brush ||
-                window.TryFindResource("LayerFillColorDefaultBrush") is not System.Windows.Media.Brush)
-                throw new InvalidOperationException($"Missing Fluent resources for {theme}");
+                window.TryFindResource("CardBackgroundFillColorDefaultBrush") is not Brush ||
+                window.TryFindResource("LayerFillColorDefaultBrush") is not Brush ||
+                window.TryFindResource("TextFillColorPrimaryBrush") is not SolidColorBrush text || text.Color == light)
+                throw new InvalidOperationException($"Missing or unchanged Fluent colors, dark={dark}");
+            light = text.Color;
         }
+#if NETFRAMEWORK
+        FrameworkTheme.Apply(ThemeSettings.WindowsIsDark());
+#else
+#pragma warning disable WPF0001
         app.ThemeMode = ThemeMode.System;
 #pragma warning restore WPF0001
+#endif
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
@@ -50,7 +63,7 @@ internal static class NavigationChecks
 
     private static void CheckTree(InstalledApp app)
     {
-        var root = Directory.CreateTempSubdirectory("LightUninstallTree-").FullName;
+        var root = TestEnvironment.TempFolder("LightUninstallTree-").FullName;
         var folder = Path.Combine(root, "data");
         var first = Path.Combine(folder, "first.txt");
         var second = Path.Combine(folder, "second.txt");
@@ -67,13 +80,20 @@ internal static class NavigationChecks
             if (skipped != 0 || tree.Selected != false || data.Children.Count != 2)
                 throw new InvalidOperationException("Tree snapshot");
             int confirmations = 0;
-            var page = new RemovalPage([app], false, (_, message, _) =>
+            bool permanent = false;
+            var page = new RemovalPage([app], false, (_, message, action) =>
             {
                 if (!message.Contains(first) || message.Contains(second)) throw new InvalidOperationException("Confirmation scope");
+                if (action.Contains("永久删除") != permanent ||
+                    !message.Contains(permanent ? "永久删除" : "回收站"))
+                    throw new InvalidOperationException("Confirmation must explain the chosen file disposal mode");
                 confirmations++;
                 return Task.FromResult(false);
             });
             page.ShowReview([(app, tree)], 0);
+            if (page.DisposalOptions.Visibility != Visibility.Visible || page.RecycleChoice.IsChecked != true ||
+                page.PermanentChoice.IsChecked != false)
+                throw new InvalidOperationException("File review must default to the Recycle Bin");
             var size = new Size(380, 372);
             page.Measure(size);
             page.Arrange(new Rect(size));
@@ -93,6 +113,13 @@ internal static class NavigationChecks
             page.Run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if (confirmations != 1 || page.Busy || !File.Exists(first) || !File.Exists(second))
                 throw new InvalidOperationException("Decline must preserve files and review");
+            permanent = true;
+            page.PermanentChoice.IsChecked = true;
+            if (page.RecycleChoice.IsChecked != false || !page.Run.IsEnabled || tree.Selection().Single().Display != first)
+                throw new InvalidOperationException("Disposal choices must be exclusive and preserve the selection");
+            page.Run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (confirmations != 2 || page.Busy || !File.Exists(first) || !File.Exists(second))
+                throw new InvalidOperationException("Declining permanent deletion must preserve both files");
             directory.Selected = false;
             if (tree.Selected != false || tree.Selection().Any()) throw new InvalidOperationException("Clear nested folder");
         }
@@ -110,6 +137,13 @@ internal static class NavigationChecks
         // Exercise routed input on an unshown window. No native input or uninstall is sent.
         var app = new App();
         app.InitializeComponent();
+#if NETFRAMEWORK
+        FrameworkTheme.Apply(false);
+#else
+#pragma warning disable WPF0001
+        app.ThemeMode = ThemeMode.System;
+#pragma warning restore WPF0001
+#endif
         var window = new MainWindow();
         CheckThemes(app, window);
         if (window.WindowStyle != WindowStyle.SingleBorderWindow || window.ResizeMode != ResizeMode.CanResize ||
@@ -147,7 +181,7 @@ internal static class NavigationChecks
             root.UpdateLayout();
             if (width < 920)
             {
-                foreach (var button in window.Categories.Children.OfType<RadioButton>().Append(window.Settings)
+                foreach (var button in window.Categories.Children.OfType<RadioButton>().Concat([window.Settings])
                              .Where(b => b.Visibility == Visibility.Visible))
                 {
                     var glyph = (TextBlock)button.Template.FindName("Glyph", button);
@@ -224,7 +258,7 @@ internal static class NavigationChecks
         if (window.Sidebar.IsEnabled || window.Confirmation.Visibility != Visibility.Visible)
             throw new InvalidOperationException("Confirmation must stay on the current page");
         MouseEvent(MouseButton.XButton1, Mouse.PreviewMouseDownEvent);
-        if (!confirmation.IsCompletedSuccessfully || confirmation.Result || !window.Sidebar.IsEnabled ||
+        if (confirmation.Status != TaskStatus.RanToCompletion || confirmation.Result || !window.Sidebar.IsEnabled ||
             window.SubPage.Content != history || window.SubPage.Visibility != Visibility.Visible)
             throw new InvalidOperationException("Back must cancel only the confirmation");
         Click(window.BackButton);
@@ -265,7 +299,7 @@ internal static class NavigationChecks
             options.ScanHint.Visibility != Visibility.Visible || !options.ScanHint.Text.Contains("深度扫描") ||
             options.EndProcess.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Uninstall defaults");
-        var quiet = target with { Identity = "quiet", QuietCommand = $"\"{Environment.ProcessPath}\" --fixture" };
+        var quiet = target with { Identity = "quiet", QuietCommand = $"\"{TestEnvironment.ProcessPath}\" --fixture" };
         foreach (var supported in new[] { quiet, target with { ProductCode = Guid.NewGuid() } })
         {
             var mixed = new RemovalPage([target, supported], false, window.ConfirmAsync);

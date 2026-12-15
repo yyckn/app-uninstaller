@@ -59,7 +59,7 @@ internal static class Icons
     {
         if (!app.IsPackaged) yield break;
         var folder = SteamCatalog.Local(app.IconPath) ? Path.GetDirectoryName(app.IconPath) : null;
-        if (Directory.Exists(folder))
+        if (folder != null && Directory.Exists(folder))
             foreach (var path in Variants(folder, app.IconPath)) yield return path;
 
         // Sparse packages can keep the executable and logo outside WindowsApps.
@@ -136,11 +136,11 @@ internal static class Icons
                 parsed.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) installer = parsed.FileName;
             if (!SteamCatalog.Local(dir)) dir = Path.GetDirectoryName(installer) ?? "";
         }
-        if (SteamCatalog.Local(dir) && Directory.Exists(dir) && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(dir)) != null)
+        if (SteamCatalog.Local(dir) && Directory.Exists(dir) && Path.GetDirectoryName(LocalFiles.TrimDirectory(dir)) != null)
         {
             var label = Key(app.Name);
-            var folder = Key(Path.GetFileName(Path.TrimEndingDirectorySeparator(dir)));
-            var files = Directory.EnumerateFiles(dir, "*", new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint })
+            var folder = Key(Path.GetFileName(LocalFiles.TrimDirectory(dir)));
+            var files = LocalFiles.Files(dir, "*")
                 .Take(384).Where(p => Path.GetExtension(p).ToLowerInvariant() is ".exe" or ".ico").ToList();
             foreach (var file in files.OrderByDescending(p => Path.GetExtension(p).Equals(".ico", StringComparison.OrdinalIgnoreCase)))
             {
@@ -158,10 +158,9 @@ internal static class Icons
         var path = Environment.ExpandEnvironmentVariables(value).Trim().TrimStart('@');
         var index = 0;
         var comma = path.LastIndexOf(',');
-        if (comma > 0 && int.TryParse(path.AsSpan(comma + 1), out index)) path = path[..comma];
+        if (comma > 0 && int.TryParse(path.Substring(comma + 1), out index)) path = path[..comma];
         path = path.Trim('"', ' ');
-        if (!Path.IsPathFullyQualified(path) || path[1] != ':' ||
-            new DriveInfo(path[..1]).DriveType != DriveType.Fixed || !File.Exists(path)) return null;
+        if (!SteamCatalog.Local(path) || !File.Exists(path)) return null;
         if (Path.GetExtension(path).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".ico")
         {
             using var stream = File.OpenRead(path);

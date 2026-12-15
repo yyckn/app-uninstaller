@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Version>6.3</Version>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <BcuRoot>$(MSBuildThisFileDirectory)..\..\vendor\BCU\source\</BcuRoot>
+    <Source>$(BcuRoot)$(MSBuildProjectName)\</Source>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(BcuRoot)GlobalAssemblyInfo.cs;$(BcuRoot)HelperTools\ResultWin32*.cs;$(BcuRoot)HelperTools\LogWriter.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Compat.cs" />
+    <Reference Include="System.Management;Microsoft.VisualBasic;System.Net.Http;System.Configuration" />
+    <Compile Include="$(Source)**\*.cs" Exclude="$(Source)obj\**;$(Source)bin\**" />
+    <EmbeddedResource Include="$(Source)**\*.resx" Exclude="$(Source)obj\**;$(Source)bin\**">
+      <Link>%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>

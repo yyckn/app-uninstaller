@@ -15,6 +15,9 @@ public partial class RemovalPage : UserControl
     private readonly List<Outcome> outcomes = [];
     private int scanFailures;
     private bool canClean;
+    private bool hasFiles;
+    private bool hasRegistry;
+    private string skippedNotice = "";
     private string? reviewTitle;
     private bool ScanOnly => force || FromHistory;
     private string Summary => (ScanOnly ? "" : Outcome.Summary(outcomes, apps.Length)) +
@@ -46,7 +49,7 @@ public partial class RemovalPage : UserControl
         force = forceReview;
         Title = force ? "扫描残留" : $"卸载 {apps.Length} 个应用？";
         Prompt.Text = force ? "仅用于卸载程序损坏的桌面应用。跳过官方卸载会导致软件无法运行，安装登记和服务仍可能保留。"
-            : "将按顺序调用下列卸载方式。请先保存工作，卸载可能删除本地数据。官方卸载操作无法通过轻卸撤销。";
+            : "请先保存工作。软件自带的卸载程序可能直接删除数据，轻卸无法撤销。清理残留时可另选文件处理方式。";
         Targets.ItemsSource = apps;
         if (!force)
             foreach (var app in apps.Where(a => a.SupportsQuiet))
@@ -118,7 +121,7 @@ public partial class RemovalPage : UserControl
         reviewTitle = Title;
         Title = "操作结果";
         ViewReport.Content = "返回残留";
-        Candidates.Visibility = Cancel.Visibility = Run.Visibility = Message.Visibility = Visibility.Collapsed;
+        DisposalOptions.Visibility = Candidates.Visibility = Cancel.Visibility = Run.Visibility = Message.Visibility = Visibility.Collapsed;
         ReportView.Visibility = Visibility.Visible;
         ReportView.ScrollToTop();
     }
@@ -131,6 +134,7 @@ public partial class RemovalPage : UserControl
         ViewReport.Content = "查看结果";
         Candidates.Visibility = Cancel.Visibility = Visibility.Visible;
         Message.ClearValue(VisibilityProperty);
+        DisposalOptions.Visibility = hasFiles ? Visibility.Visible : Visibility.Collapsed;
         ReportView.Visibility = Visibility.Collapsed;
         Run.Visibility = canClean ? Visibility.Visible : Visibility.Collapsed;
         return true;
@@ -205,13 +209,32 @@ public partial class RemovalPage : UserControl
         Candidates.ItemsSource = reviews.Select(x => x.Tree).ToList();
         Candidates.Visibility = Visibility.Visible;
         ReportView.Visibility = Progress.Visibility = Visibility.Collapsed;
-        Message.Text = (skipped > 0 ? "部分路径无法安全展开，已跳过。" : "") +
-            (canClean ? "文件优先移至回收站，注册表项将隔离，可从历史记录恢复。" : "");
+        var roots = trees.SelectMany(t => t.Tree.Children).SelectMany(group => group.Children);
+        hasFiles = roots.Any(node => node.Kind is ResidualKind.File or ResidualKind.Folder);
+        hasRegistry = roots.Any(node => node.Kind == ResidualKind.Registry);
+        skippedNotice = skipped > 0 ? "部分路径无法安全展开，已跳过。" : "";
+        // A permanent choice is intentionally scoped to this review only.
+        RecycleChoice.IsChecked = true;
+        DisposalOptions.Visibility = hasFiles ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDisposalHint();
         ViewReport.Visibility = Report.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Run.Visibility = canClean ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (_, tree) in reviews) tree.SelectionChanged += UpdateSelection;
         UpdateSelection();
         Cancel.Content = canClean ? "跳过" : "完成";
+    }
+
+    private void DisposalChanged(object sender, RoutedEventArgs e)
+    {
+        if (IsInitialized) UpdateDisposalHint();
+    }
+
+    private void UpdateDisposalHint()
+    {
+        var hint = !hasFiles ? "" : PermanentChoice.IsChecked == true
+            ? "永久删除将跳过回收站，无法撤销。"
+            : "无法回收的项目会跳过。";
+        Message.Text = skippedNotice + hint + (hasRegistry ? "注册表项将隔离，可从历史记录恢复。" : "");
     }
 
     private void UpdateSelection()
@@ -229,15 +252,20 @@ public partial class RemovalPage : UserControl
         int files = selected.Count(n => n.Kind == ResidualKind.File);
         int folders = selected.Count(n => n.Kind == ResidualKind.Folder);
         int keys = selected.Count - files - folders;
-        var summary = $"删除 {files} 个文件、{folders} 个文件夹，隔离 {keys} 个注册表项。\n" +
-            "只删除空文件夹。文件将交给 Windows 回收，可能无法恢复。注册表项可在历史记录中恢复。\n\n" +
+        bool permanent = files + folders > 0 && PermanentChoice.IsChecked == true;
+        var disposal = permanent ? FileDisposal.Permanent : FileDisposal.Recycle;
+        var action = permanent ? "永久删除" : "移至回收站";
+        var summary = (files + folders == 0 ? "" : $"将 {files} 个文件、{folders} 个文件夹{action}。只处理空文件夹。\n" +
+            (permanent ? "此操作无法撤销，文件不会进入回收站。\n" : "无法回收的项目会跳过，可在 Windows 回收站中查看已回收的项目。\n")) +
+            (keys == 0 ? "" : $"隔离 {keys} 个注册表项，可从历史记录恢复。\n") + "\n" +
             string.Join("\n", selected.Take(12).Select(n => n.Display)) +
             (selected.Count > 12 ? $"\n另有 {selected.Count - 12} 项" : "");
-        if (!await confirm("确认清理所选残留？", summary, "确认清理")) return;
+        if (!await confirm(permanent ? "确认永久删除所选文件？" : "确认清理所选残留？", summary,
+            permanent ? "永久删除" : "确认清理")) return;
         Busy = true;
         Title = "正在清理";
         Prompt.Text = "正在重新核对路径和安装登记。";
-        Candidates.Visibility = Run.Visibility = ViewReport.Visibility = Visibility.Collapsed;
+        DisposalOptions.Visibility = Candidates.Visibility = Run.Visibility = ViewReport.Visibility = Visibility.Collapsed;
         ReportView.Visibility = Progress.Visibility = Visibility.Visible;
         Progress.IsIndeterminate = true;
         Cancel.Content = "停止清理";
@@ -248,7 +276,7 @@ public partial class RemovalPage : UserControl
             var progress = Track(app.Name);
             try
             {
-                var result = await Task.Run(() => tree.Clean(app, force, true, stop.Token, progress));
+                var result = await Task.Run(() => tree.Clean(app, force, true, stop.Token, progress, disposal));
                 Log(app.Name, result.ToString());
                 if (result.Cancelled) { stop.Cancel(); break; }
             }
@@ -372,10 +400,8 @@ public partial class RemovalPage : UserControl
                     {
                         var scan = Recovery.Scan(app, force, token: stop.Token, progress: progress);
                         if (scan.BlockedReason != null) return (null, scan.BlockedReason);
-                        var found = scan.Items.Where(item => !seen.Contains(item.Display)).ToList();
                         progress.Report("正在整理残留列表…");
-                        var root = ResidualNode.Build(app.Name, found, stop.Token, out var omitted);
-                        seen.UnionWith(found.Select(item => item.Display));
+                        var root = ResidualNode.Build(app.Name, scan.Items, stop.Token, out var omitted, seen);
                         skipped += omitted;
                         return (root, null);
                     }, stop.Token);
@@ -426,7 +452,7 @@ public partial class RemovalPage : UserControl
             reviews.Count > 0 ? "已停止清理" : ScanOnly ? "已停止扫描" : "已停止队列";
         Prompt.Text = Summary + (ScanOnly ? "本次扫描未启动卸载程序。" : "返回后将刷新列表。");
         Message.Text = "";
-        Candidates.Visibility = ViewReport.Visibility = Progress.Visibility = Run.Visibility = Visibility.Collapsed;
+        DisposalOptions.Visibility = Candidates.Visibility = ViewReport.Visibility = Progress.Visibility = Run.Visibility = Visibility.Collapsed;
         ReportView.Visibility = Visibility.Visible;
         Cancel.IsEnabled = true;
         Cancel.Content = FromHistory ? "返回历史记录" : "返回列表";

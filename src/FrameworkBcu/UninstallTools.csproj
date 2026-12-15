@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <WindowsSdkVersion Condition="'$(WindowsSdkVersion)' == ''">10.0.26100.0</WindowsSdkVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Windows">
+      <HintPath>$(MSBuildProgramFiles32)\Windows Kits\10\UnionMetadata\$(WindowsSdkVersion)\Windows.winmd</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <ProjectReference Include="KlocTools\KlocTools.csproj" />
+    <PackageReference Include="TaskScheduler" Version="2.12.2" />
+    <Compile Remove="$(Source)Dialogs\StartupManagerWindow*.cs;$(Source)Factory\InfoAdders\UninstallerTypeAdder.cs" />
+    <Compile Remove="$(Source)ApplicationEntrySerializer.cs;$(Source)Factory\ScoopFactory.cs;$(Source)Factory\Json\**\*.cs" />
+    <Compile Remove="$(Source)UninstallToolsGlobalConfig.cs" />
+    <Compile Include="$(IntermediateOutputPath)UninstallToolsGlobalConfig.net48.cs" />
+    <EmbeddedResource Remove="$(Source)Dialogs\StartupManagerWindow*.resx" />
+    <COMReference Include="Scripting">
+      <Guid>{420B2830-E718-11CF-893D-00A0C9054228}</Guid>
+      <VersionMajor>1</VersionMajor>
+      <VersionMinor>0</VersionMinor>
+      <Lcid>0</Lcid>
+      <WrapperTool>tlbimp</WrapperTool>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+    </COMReference>
+  </ItemGroup>
+  <!-- Assemblies loaded from a single EXE have an empty Location on .NET Framework. -->
+  <Target Name="PrepareFrameworkGlobalConfig" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <CompatSource>$([System.IO.File]::ReadAllText('$(Source)UninstallToolsGlobalConfig.cs').Replace('if (AssemblyLocation.ContainsAny', 'if (string.IsNullOrEmpty(AssemblyLocation)) AssemblyLocation = AppDomain.CurrentDomain.BaseDirectory; else if (AssemblyLocation.ContainsAny'))</CompatSource>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)UninstallToolsGlobalConfig.net48.cs"
+                      Lines="$([MSBuild]::Escape($(CompatSource)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

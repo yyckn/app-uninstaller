@@ -42,7 +42,7 @@ public partial class HistoryPage : UserControl
     private async void Recycle(object sender, RoutedEventArgs e)
     {
         var item = (LogItem)((Button)sender).DataContext;
-        if (!await confirm("清理隔离副本", $"回收后，轻卸无法直接恢复此副本。若系统提示永久删除，请仔细核实。\n\n{item.Item?.Display}", "移至回收站")) return;
+        if (!await confirm("回收隔离副本？", $"将整个隔离目录及其内容移至回收站。之后请从 Windows 回收站恢复。无法回收时会保留副本。\n\n{item.Item?.Display}", "移至回收站")) return;
         Message.Text = "";
         try { Message.Text = Recovery.Recycle(item); }
         catch (OperationCanceledException) { }

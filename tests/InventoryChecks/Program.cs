@@ -36,7 +36,7 @@ foreach (bool dark in new[] { false, true })
     Check(ThemeSettings.IsDark(ThemeChoice.Dark, dark), "Force dark");
     Check(!ThemeSettings.IsDark(ThemeChoice.Light, dark), "Force light");
 }
-var folder = Directory.CreateTempSubdirectory("LightUninstallChecks-");
+var folder = TestEnvironment.TempFolder("LightUninstallChecks-");
 var path = Path.Combine(folder.FullName, "theme.txt");
 try
 {
@@ -49,13 +49,13 @@ try
     Check(!StartupAccess.TryRelaunch(false, false, [], Unexpected) &&
           !StartupAccess.TryRelaunch(true, true, [], Unexpected), "Disabled or already elevated");
     Check(StartupAccess.TryRelaunch(true, false, ["ignored"], start =>
-        start.UseShellExecute && start.Verb == "runas" && start.FileName == Environment.ProcessPath &&
+        start.UseShellExecute && start.Verb == "runas" && start.FileName == TestEnvironment.ProcessPath &&
         start.Arguments != "ignored" && !StartupAccess.TryRelaunch(true, false, [start.Arguments], Unexpected)),
         "Only request once for the current executable");
     Check(!StartupAccess.TryRelaunch(true, false, [], _ => throw new System.ComponentModel.Win32Exception(1223)),
         "Cancelled UAC continues normally");
     Check(settings.Load() == ThemeChoice.System, "Missing theme preference");
-    foreach (var theme in Enum.GetValues<ThemeChoice>())
+    foreach (ThemeChoice theme in Enum.GetValues(typeof(ThemeChoice)))
     {
         Check(settings.TrySave(theme), "Save preference");
         Check(new ThemeSettings(folder.FullName).Load() == theme, "Restore preference");
@@ -98,7 +98,7 @@ Check(!Recovery.IsSpecific("Microsoft") && !Recovery.IsSpecific("../Desktop"), "
 Check(!Recovery.SafeDirectory(Environment.SystemDirectory, []), "System directory");
 Check(Removal.ExitStatus(3010).Stop && !Removal.ExitStatus(1602).Verified, "Uninstall outcomes");
 var msi = sample with { ProductCode = Guid.NewGuid() };
-Check(!Removal.CanEnd(msi, Environment.ProcessPath!) && !Removal.CanEnd(game, Environment.ProcessPath!) &&
+Check(!Removal.CanEnd(msi, TestEnvironment.ProcessPath) && !Removal.CanEnd(game, TestEnvironment.ProcessPath) &&
     !Removal.CanEnd(sample, Path.Combine(Environment.SystemDirectory, "rundll32.exe")), "Shared installers excluded");
 Check(Removal.DesktopCommand(msi, true).Arguments == $"/x {msi.ProductCode:B} /qn /norestart", "MSI command");
 Check(!Removal.DesktopCommand(msi, false).Arguments.Contains("/qn"), "MSI interactive");
@@ -111,7 +111,7 @@ Check(Removal.ChangeCommand(machine)?.Arguments == $"/i {msi.ProductCode:B}" &&
     Removal.ChangeCommand(machine with { ModifyCommand = $"MsiExec.exe /X{msi.ProductCode:B}" }) == null, "MSI maintenance separated from uninstall");
 Check(InstalledApp.FormatSize(0) == "—" && InstalledApp.FormatSize(1048576) == "1 GB", "Size");
 var hidden = sample with { IsComponent = true };
-Check(Enum.GetValues<Section>().Where(x => hidden.In(x)).SequenceEqual([Section.System]), "Hidden items");
+Check(Enum.GetValues(typeof(Section)).Cast<Section>().Where(x => hidden.In(x)).SequenceEqual([Section.System]), "Hidden items");
 
 if (args.Contains("--integration"))
 {
@@ -124,8 +124,10 @@ if (args.Contains("--integration"))
     var backup = "LightUninstall-Backup-" + Guid.NewGuid().ToString("N");
     var nested = Path.Combine(location, "nested");
     var keep = Path.Combine(nested, "keep.txt");
-    var remove = Path.Combine(nested, "remove.txt");
-    var later = Path.Combine(nested, "later.txt");
+    var remove = Path.Combine(nested, $"remove.{id}");
+    var modified = Path.Combine(nested, "modified.txt");
+    var filled = Path.Combine(location, "filled");
+    var later = Path.Combine(filled, "later.txt");
     var empty = Path.Combine(location, "empty");
     var updater = location + "Updater";
     var similar = location + "OtherProduct";
@@ -141,8 +143,8 @@ if (args.Contains("--integration"))
             registration.SetValue("Marker", id);
             registration.SetValue("DisplayName", name);
             registration.SetValue("InstallLocation", location);
-            registration.SetValue("UninstallString", $"\"{Environment.ProcessPath}\" --fixture {id} cancel");
-            registration.SetValue("QuietUninstallString", $"\"{Environment.ProcessPath}\" --fixture {id} handoff");
+            registration.SetValue("UninstallString", $"\"{TestEnvironment.ProcessPath}\" --fixture {id} cancel");
+            registration.SetValue("QuietUninstallString", $"\"{TestEnvironment.ProcessPath}\" --fixture {id} handoff");
         }
         using (var config = Registry.CurrentUser.CreateSubKey(settingsKey)) config.SetValue("Marker", id);
         var entry = Inventory.Desktop().Single(a => a.Name == name && a.Identity.Equals(@"HKEY_CURRENT_USER\" + keyPath, StringComparison.OrdinalIgnoreCase));
@@ -161,22 +163,22 @@ if (args.Contains("--integration"))
         Check(!replay.CanUninstall && !Removal.RegistrationGone(replay), "Rescan cannot execute or bypass registration");
         // The fixture launcher exits with zero. Model a separate worker removing its
         // registration later than the previous six-second verification deadline.
-        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var progress = new Progress<string>(_ => waiting.TrySetResult());
+        var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var progress = new Progress<string>(_ => waiting.TrySetResult(true));
         bool previewed = false;
         var verification = Removal.Execute(entry, true, default, progress, preview: () =>
         {
             previewed = Recovery.Scan(entry, false, preview: true).Items.Any(c => c.Path == location);
             return Task.CompletedTask;
         });
-        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        await waiting.Task.WithTimeout(TimeSpan.FromSeconds(60));
         Check(previewed && !verification.IsCompleted, "Exit triggers preview before registration disappears");
         await Task.Delay(7000);
         Check(!verification.IsCompleted, "Premature result after successful launcher exit");
         using (var registration = Registry.CurrentUser.OpenSubKey(keyPath))
             Check(registration?.GetValue("Marker") as string == id, "Unexpected delayed fixture");
         Registry.CurrentUser.DeleteSubKey(keyPath);
-        var removed = await verification.WaitAsync(TimeSpan.FromSeconds(10));
+        var removed = await verification.WithTimeout(TimeSpan.FromSeconds(10));
         Check(removed.Verified && !Removal.StillRegistered(entry.Identity), "Verified removal: " + removed.Message);
         Check(Removal.RegistrationGone(replay) && Recovery.Scan(replay, false).Items.Any(c => c.Path == location), "Verified rescan");
         Check(Recovery.LegacyMatches(name).Contains(location), "Name-only history preview");
@@ -232,36 +234,65 @@ if (args.Contains("--integration"))
         Directory.CreateDirectory(empty);
         File.WriteAllText(keep, "preserve");
         File.WriteAllText(remove, "remove");
-        var tree = ResidualNode.Build(name, [directory], default, out var skipped);
+        var childDirectory = directory with { Path = nested };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tree = ResidualNode.Build(name, [directory, childDirectory], default, out var skipped, seen);
         Check(skipped == 0, "Nested fixture");
+        tree.Selected = true;
+        tree.Selection().Single(node => node.Display == keep).Selected = false;
+        Check(!tree.Selection().Any(node => node.Display == keep), "Overlapping roots have one checkbox per file");
+        var duplicate = ResidualNode.Build("Second app", [childDirectory], default, out _, seen);
+        Check(!duplicate.CanSelect, "A second app must not reselect files from the first tree");
+        tree.Selected = true;
+        try
+        {
+            tree.Clean(entry, false, false, default, disposal: (FileDisposal)99);
+            throw new InvalidOperationException("Unexpected file disposal mode was accepted");
+        }
+        catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "disposal") { }
+        Check(File.Exists(remove) && File.Exists(keep) && Directory.Exists(empty), "Invalid mode must leave all items intact");
         using (var stop = new CancellationTokenSource())
         {
-            tree.Selected = true;
             var partial = tree.Clean(entry, false, false, stop.Token, new RemovalChecks.ProgressSink(status =>
             {
                 if (status.Contains("已处理")) stop.Cancel();
             }));
-            Check(partial.Cancelled && partial.Folders == 1 && partial.Files == 0 && partial.Failed == 0 &&
+            Check(partial.Disposal == FileDisposal.Recycle && partial.Cancelled &&
+                partial.Folders == 1 && partial.Files == 0 && partial.Failed == 0 &&
                 !Directory.Exists(empty) && File.Exists(keep) && File.Exists(remove), "Stop between selected items");
-            Directory.CreateDirectory(empty);
-            tree = ResidualNode.Build(name, [directory], default, out _);
         }
-        tree.Selected = true;
-        tree.Selection().Single(n => n.Display == keep).Selected = false;
-        File.WriteAllText(later, "created after scan");
-        var result = tree.Clean(entry, false, false, default);
-        Check(result.Files == 1 && result.Folders == 1 && !File.Exists(remove) && !Directory.Exists(empty) &&
-            File.Exists(keep) && File.Exists(later) && Directory.Exists(nested), "Selective cleanup: " + result);
-        tree.Selected = true;
-        File.AppendAllText(keep, "changed");
-        result = tree.Clean(entry, false, false, default);
-        Check(result.Failed > 0 && File.Exists(keep) && File.Exists(later), "Changed and newly added files preserved");
+        foreach (var disposal in new[] { FileDisposal.Recycle, FileDisposal.Permanent })
+        {
+            if (disposal == FileDisposal.Permanent) remove = Path.Combine(nested, $"remove.{Guid.NewGuid():N}");
+            Check(!RecycleChecks.ContainsFixture(remove), "Test file must be absent from the Recycle Bin before cleanup");
+            Directory.CreateDirectory(empty);
+            Directory.CreateDirectory(filled);
+            File.WriteAllText(remove, "remove");
+            File.WriteAllText(modified, "initial");
+            tree = ResidualNode.Build(name, [directory], default, out skipped);
+            Check(skipped == 0, "Incomplete test snapshot");
+            tree.Selected = true;
+            tree.Selection().Single(n => n.Display == keep).Selected = false;
+            File.AppendAllText(modified, " changed");
+            // This directory was empty when selected. Never remove a new child as part of its parent.
+            File.WriteAllText(later, "created after scan");
+            var result = tree.Clean(entry, false, false, default, disposal: disposal);
+            Check(result.Disposal == disposal && !result.Cancelled && result.Files == 1 && result.Folders == 1 &&
+                result.Failed == 2 && !Directory.Exists(empty) && !File.Exists(remove) &&
+                result.ToString().Contains(disposal == FileDisposal.Recycle ? "已移至回收站" : "已永久删除"),
+                $"Selective cleanup ({disposal}): {result}");
+            Check(RecycleChecks.ContainsFixture(remove) == (disposal == FileDisposal.Recycle),
+                $"Unexpected Shell Recycle Bin state after {disposal}");
+            Check(File.ReadAllText(keep) == "preserve" && File.ReadAllText(modified) == "initial changed" &&
+                File.ReadAllText(later) == "created after scan", $"Unselected, changed and new files preserved ({disposal})");
+            File.Delete(later);
+        }
         using (var registration = Registry.CurrentUser.CreateSubKey(keyPath))
         {
             registration.SetValue("Marker", id);
             registration.SetValue("DisplayName", name);
             registration.SetValue("InstallLocation", location);
-            registration.SetValue("UninstallString", $"\"{Environment.ProcessPath}\" --fixture {id} hang");
+            registration.SetValue("UninstallString", $"\"{TestEnvironment.ProcessPath}\" --fixture {id} hang");
         }
         var hanging = Inventory.Desktop().Single(x => x.Name == name);
         var started = new TaskCompletionSource<UninstallerWait>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -271,19 +302,19 @@ if (args.Contains("--integration"))
             if (handle == null) cleared = true;
             else started.TrySetResult(handle);
         });
-        var child = await started.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        var child = await started.Task.WithTimeout(TimeSpan.FromSeconds(8));
         for (int i = 0; i < 80 && Removal.StillRegistered(entry.Identity); i++) await Task.Delay(100);
-        Check(!Removal.StillRegistered(entry.Identity) && !pending.IsCompleted && child.Id != Environment.ProcessId &&
-              child.Executable.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase), "Only our waiting fixture");
+        Check(!Removal.StillRegistered(entry.Identity) && !pending.IsCompleted && child.Id != TestEnvironment.ProcessId &&
+              child.Executable.Equals(TestEnvironment.ProcessPath, StringComparison.OrdinalIgnoreCase), "Only our waiting fixture");
         child.End();
-        var ended = await pending.WaitAsync(TimeSpan.FromSeconds(8));
+        var ended = await pending.WithTimeout(TimeSpan.FromSeconds(8));
         Check(child.Forced && cleared && ended.Verified && ended.Message.Contains("强制结束"), "Force-end then verify: " + ended.Message);
         using (var registration = Registry.CurrentUser.CreateSubKey(keyPath))
         {
             registration.SetValue("Marker", id);
             registration.SetValue("DisplayName", name);
             registration.SetValue("InstallLocation", location);
-            registration.SetValue("UninstallString", $"\"{Environment.ProcessPath}\" --fixture {id} nonzero");
+            registration.SetValue("UninstallString", $"\"{TestEnvironment.ProcessPath}\" --fixture {id} nonzero");
         }
         var launcher = Inventory.Desktop().Single(x => x.Name == name);
         var inconclusive = await Removal.Execute(launcher, false, default, preview: () => Task.CompletedTask);
@@ -298,7 +329,7 @@ if (args.Contains("--integration"))
         });
         Check(completed.Verified && completed.Message.Contains("42") && !completed.Recheck &&
             !Removal.StillRegistered(entry.Identity), "Registration removed during nonzero launch preview");
-        Console.WriteLine("Integration passed: alias matching, scan stages, selective cleanup, cancellation, changed files, registry recovery, delayed, hung and nonzero launcher fixtures.");
+        Console.WriteLine("Integration passed: alias matching, scan stages, Recycle Bin and permanent deletion, invalid mode, cancellation, changed files, registry recovery, delayed, hung and nonzero launcher fixtures.");
     }
     finally
     {
@@ -310,7 +341,8 @@ if (args.Contains("--integration"))
         File.Delete(fakeExe);
         if (Directory.Exists(updater)) Directory.Delete(updater);
         if (Directory.Exists(similar)) Directory.Delete(similar);
-        foreach (var file in new[] { keep, remove, later }) File.Delete(file);
+        foreach (var file in new[] { keep, remove, modified, later }) File.Delete(file);
+        if (Directory.Exists(filled)) Directory.Delete(filled);
         if (Directory.Exists(nested)) Directory.Delete(nested);
         if (Directory.Exists(empty)) Directory.Delete(empty);
         if (Directory.Exists(location)) Directory.Delete(location);
@@ -330,7 +362,7 @@ for (int run = 1; run <= 3; run++)
     var items = (await desktop).Concat(await packaged).ToList();
     Check(items.Count > 0, "Empty inventory");
     Check(items.All(x => !string.IsNullOrWhiteSpace(x.Name) && !string.IsNullOrWhiteSpace(x.Identity)), "Required fields");
-    Check(items.DistinctBy(x => x.Identity, StringComparer.OrdinalIgnoreCase).Count() == items.Count, "Duplicate identity");
+    Check(items.Select(x => x.Identity).Distinct(StringComparer.OrdinalIgnoreCase).Count() == items.Count, "Duplicate identity");
     if (run == 1)
     {
         var visible = items.Where(a => a.In(Section.All)).ToArray();
@@ -343,4 +375,33 @@ for (int run = 1; run <= 3; run++)
     Check(Count(Section.All) == Count(Section.Desktop) + Count(Section.Packaged) + Count(Section.Steam), "Source totals");
     Check(Count(Section.All) + Count(Section.System) == items.Count, "Component totals");
     Console.WriteLine($"Run {run}: {watch.ElapsedMilliseconds} ms, desktop {Count(Section.Desktop)} ({desktopMs} ms), packaged {Count(Section.Packaged)} ({packagedMs} ms), Steam games {Count(Section.Steam)}, hidden {Count(Section.System)}");
+}
+
+internal static class TestEnvironment
+{
+    internal static readonly string ProcessPath;
+    internal static readonly int ProcessId;
+
+    static TestEnvironment()
+    {
+        using var process = Process.GetCurrentProcess();
+        ProcessId = process.Id;
+        ProcessPath = process.MainModule?.FileName ?? throw new InvalidOperationException("No fixture executable");
+    }
+
+    internal static DirectoryInfo TempFolder(string prefix) =>
+        Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N")));
+
+    internal static async Task<T> WithTimeout<T>(this Task<T> operation, TimeSpan timeout)
+    {
+#if NETFRAMEWORK
+        using var timer = new CancellationTokenSource();
+        if (await Task.WhenAny(operation, Task.Delay(timeout, timer.Token)) != operation)
+            throw new TimeoutException($"Fixture exceeded {timeout}.");
+        timer.Cancel();
+        return await operation;
+#else
+        return await operation.WaitAsync(timeout);
+#endif
+    }
 }

@@ -3,20 +3,22 @@
 轻卸是适用于 Windows 10 和 Windows 11 的应用卸载工具。
 可识别桌面应用、微软商店应用和 Steam 游戏。支持单独或批量卸载。桌面应用卸载后自动深度扫描残留，可在树形列表中逐项选择文件、文件夹和注册表项。
 
-使用 C#、.NET 10 和 WPF Fluent 主题。桌面应用识别及深度扫描基于 [Bulk Crap Uninstaller v6.3](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller/tree/v6.3)。
+使用 C# 和 WPF，界面采用 Fluent 风格。桌面应用识别及深度扫描基于 [Bulk Crap Uninstaller v6.3](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller/tree/v6.3)。
 
 ![轻卸深色模式下的全部应用列表](docs/images/Introduction_1.png)
 
 ## 运行
 
-1.1.0 提供两个 Windows x64 单文件版本，功能相同，任选其一。[查看更新日志](CHANGELOG.md)
+当前源码可生成两个 Windows x64 单文件版本，共用卸载、扫描和恢复逻辑。建议在 Windows 10 版本 2004（内部版本 19041）及以上或 Windows 11 上使用轻量版。[查看更新日志](CHANGELOG.md)
 
 | 版本 | 文件 | 运行要求 |
 | --- | --- | --- |
-| Portable 独立版 | `LightUninstall-1.1.0-Portable-win-x64.exe` | 内置 .NET 桌面运行时，可直接运行 |
-| Lite 轻量版 | `LightUninstall-1.1.0-Lite-win-x64.exe` | 需要 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| **Lite 轻量版** | `LightUninstall-1.1.0-Lite-win-x64.exe` | 约 2.9 MB。使用系统自带的 .NET Framework 4.8 或更高版本，无需另装 .NET 10，单个 EXE 即可离线启动 |
+| Portable 独立版 | `LightUninstall-1.1.0-Portable-win-x64.exe` | 约 78 MB。内置 .NET 10 桌面运行时，适合系统 .NET Framework 组件缺失的环境 |
 
-首次启动时组件会自动释放到用户临时目录的 `.net` 缓存。平时使用普通用户权限即可。为所有用户安装的 MSI 在静默卸载时会请求管理员授权。
+Lite 从内存加载随 EXE 嵌入的依赖，首次启动无需下载运行时或解压到程序目录。精简系统若移除了 .NET Framework，请恢复系统组件或使用 Portable。Portable 首次启动时会将组件释放到用户临时目录的 `.net` 缓存。早期发布的 1.1.0 Lite 仍需 .NET 10 桌面运行时，请按构建来源区分。
+
+平时使用普通用户权限即可。为所有用户安装的 MSI 在静默卸载时会请求管理员授权。
 
 在 **设置 → 启动与权限** 中可开启 **启动时请求管理员权限**，默认关闭。下次启动时，Windows 会请求授权。允许后，轻卸和它启动的卸载程序可能以管理员权限修改系统文件和注册表，请只对可信软件执行操作。取消授权会以普通权限继续使用。关闭开关不会降低当前窗口的权限，下次正常启动时生效。
 
@@ -55,11 +57,13 @@
 | 自动扩展扫描范围 | 临时目录、本地固定磁盘的常见安装位置、模糊名称匹配、右键菜单、协议、计划任务、服务、COM、环境变量、防火墙规则、使用记录和兼容性设置。部分检测器来自 BCU |
 
 1. 扫描结果按应用和类别分组。系统级配置、审批记录、归属不明确的项目及共享组件等列入“仅供查看”，全选也不会处理这些记录。仅发现只读线索时不显示清理按钮。扫描范围受权限、软件登记完整性和目录结构限制。
-2. 按应用展开树形列表。勾选应用或文件夹会选中下级项目，取消勾选单个文件后，上级显示部分选中。默认不勾选。请核对个人设置和存档，点击“清理所选”后再确认，或点击“跳过”保留全部。
-3. 清理前重新核对登记和路径。文件交给 Windows 回收，文件夹仅在为空时删除。不会递归删除整棵目录。遇到重解析点、无权访问的路径或超出扫描限制的内容会跳过。轻卸无法直接恢复已删除的文件，请在 Windows 回收站中查找。
+2. 按应用展开树形列表，默认不勾选。勾选应用或文件夹会选中下级项目，取消勾选单个文件后，上级显示部分选中。重叠的目录中，同一路径只列出一次。请核对个人设置和存档，也可点击“跳过”保留全部。
+3. 有可清理的文件或目录时，在列表下方选择 **移至回收站** 或 **永久删除**，点击“清理所选”后再确认。每次新扫描都默认移至回收站，可在 Windows 回收站中恢复。无法回收时会跳过并报告。选择永久删除后须再次确认，文件不进入回收站，轻卸也无法恢复。两种方式都会重新核对登记和路径，跳过检测到变化的文件，只处理已空的文件夹，不递归删除整棵目录。
 4. 当前用户的应用专属注册表项会在原处改名隔离。对共享位置的自启动或文件关联通知，只备份并核验所选的单个值，再移除该值。通过“历史记录 → 恢复”可以还原，原名称已被占用时不会覆盖。旧版隔离目录仍可恢复或移至回收站。
 5. 超时后可到“历史记录 → 补扫残留”重新核验，无需再次运行卸载程序。仅保存了名称的旧记录只能预览匹配路径。
 6. 点击“停止清理”后，已完成的操作不会自动撤销。请在结果页查看已处理的数量和失败项目。若历史文件有损坏或写入中断，历史页会提示跳过的记录数，保留原始文件及其他可读记录。
+
+**文件处理方式只影响轻卸清理的残留。** 软件自带的卸载程序可能直接删除数据，轻卸无法改变或撤销此行为。
 
 **强制清理**仅适合卸载程序损坏的普通桌面应用。它会跳过官方卸载程序，直接进入残留扫描与复核，可能使原应用无法运行。它不会强删驱动、服务、MSI 数据库或卸载登记。需要额外权限或无法确定归属的内容可能保留。
 
@@ -81,28 +85,29 @@
 
 ## 从源码构建
 
-需要 Git、Visual Studio 2026 的“.NET 桌面开发”工作负载、可构建 .NET 10 的 SDK，以及 BCU 所需的 .NET 8 目标包。上游组件使用 COMReference，由 Visual Studio 的 MSBuild 构建。首次还原需要访问 GitHub 和 NuGet。
+需要 Git、Visual Studio 2026 的“.NET 桌面开发”工作负载和支持 C# 14 的 SDK。Lite 需要 .NET Framework 4.8 开发人员工具包和 Windows SDK 10.0.26100.0。构建两个版本时还需要 .NET 10 SDK 和 BCU 所需的 .NET 8 目标包。上游组件使用 COMReference，由 Visual Studio 的 MSBuild 构建。首次还原需要访问 GitHub 和 NuGet。
 
 ```powershell
 git clone --recurse-submodules https://github.com/yyckn/app-uninstaller.git
 Set-Location app-uninstaller
-.\build.ps1
-.\src\LightUninstall\bin\Release\net10.0-windows10.0.19041.0\LightUninstall.exe
+.\build.ps1 -LiteOnly -Package
 ```
 
-已有工作区可直接运行 `git submodule update --init --recursive`，再打开 `LightUninstall.slnx`。将 LightUninstall 设为启动项目。切换分支后也请检查子模块版本。
+已有工作区可直接运行 `git submodule update --init --recursive`，再打开 `LightUninstall.slnx`。将 LightUninstall.Framework（Lite）或 LightUninstall（Portable）设为启动项目。切换分支后也请检查子模块版本。
 
 | 命令 | 作用 |
 | --- | --- |
 | `.\build.ps1 -Configuration Debug` | 编译调试版 |
-| `.\build.ps1 -Check` | 检查导航、主题、排序、刷新勾选、应用包图标、命令构造、卸载结果、历史文件容错和三轮本机只读枚举 |
-| `.\build.ps1 -Integration` | 包含上述检查。创建随机命名的临时用户卸载记录、配置键和目录，模拟取消、延迟移除登记、非零退出和卡住的进程。验证扫描进度、停止清理、隔离和恢复。有一个测试文件会交给回收站 |
-| `.\build.ps1 -Package` | 在 `artifacts/<版本号>/<yyyyMMdd-HHmmss-fff>/` 生成 Lite 和 Portable 两个 Windows x64 单文件 EXE 及 `SHA256SUMS.txt`。每次打包使用新目录，两个版本都完成校验后才发布到该目录 |
+| `.\build.ps1 -Check` | 检查两版的导航、主题、排序、勾选、应用包图标、卸载命令与结果、清理确认、历史文件容错和三轮本机只读枚举。Lite 在仅有测试和应用两个 EXE 的目录中运行检查 |
+| `.\build.ps1 -Integration` | 包含上述检查。使用随机命名的临时用户卸载记录、配置键和文件模拟卸载流程，验证隔离、恢复、取消、永久删除以及回收站中的实际结果。测试会在回收站留下测试文件和空目录 |
+| `.\build.ps1 -Package` | 在 `artifacts/<版本号>/<yyyyMMdd-HHmmss-fff>/` 生成两版单文件 EXE 及 `SHA256SUMS.txt`。校验通过后才发布到新目录。Lite 达到 10,000,000 字节时打包失败 |
+| `.\build.ps1 -LiteOnly -Integration -Package` | 只构建、测试和打包 Lite。`-LiteOnly` 也可单独使用或搭配其他参数 |
 
 ## 源码与上游
 
-- [主窗口](src/LightUninstall/MainWindow.xaml) 使用 WPF Fluent 主题资源统一文字、背景、圆角、描边和系统强调色。主内容区左右边距为 24 个设备独立像素，紧凑布局下为 12，控件及列表项采用 4 像素圆角。加高标题栏由轻卸排版图标和标题，最小化、最大化、还原和关闭按钮由 Windows 绘制。窗口圆角、阴影和贴靠布局遵循系统设置。切换动画遵循系统动画偏好。
+- [主窗口](src/LightUninstall/MainWindow.xaml) 共用布局与交互。Lite 使用[兼容主题](src/FrameworkApp/FrameworkTheme.xaml)和系统标准高度标题栏。Portable 使用 WPF Fluent 主题，在支持的系统上可加高标题栏。两版都支持深浅色与系统强调色，窗口按钮、阴影、圆角和贴靠布局交给 Windows。
+- [Lite 构建](src/FrameworkApp/LightUninstall.Framework.csproj) 引用[适配 .NET Framework 的 BCU](src/FrameworkBcu/UninstallTools.csproj)，依赖库作为资源嵌入 EXE，运行时[按需加载](src/FrameworkApp/EmbeddedLibraries.cs)。两版从 [Version.props](src/Version.props) 读取版本号。
 - [软件枚举](src/LightUninstall/Inventory.cs) 与 [Steam 库读取](src/LightUninstall/SteamCatalog.cs) 在后台执行，列表按需提取图标。
 - [卸载调度](src/LightUninstall/Removal.cs)、[标准扫描](src/LightUninstall/ScanProfile.cs)、[注册表匹配](src/LightUninstall/ScanProfile.Registry.cs)、[深度扫描](src/LightUninstall/ScanProfile.Deep.cs)、[隔离与恢复](src/LightUninstall/Recovery.cs) 和 [测试](tests/InventoryChecks/Program.cs) 分开维护。
 - [BCU 子模块](vendor/BCU) 固定到 `2e53fc13be5481029c9f7b7c2597becd1f3394fa`。通过 [Directory.Build.targets](Directory.Build.targets) 排除旧启动项管理窗口及 ObjectListView，替换[安装器识别逻辑](src/BcuAdapter/UninstallerTypeAdder.cs)，减少枚举时读取卸载程序文件的开销。
-- BCU 采用 [Apache-2.0](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller/blob/v6.3/Licence.txt)，其 [NOTICE](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller/blob/v6.3/NOTICE) 和许可随构建复制到 `BCU` 目录。轻卸是独立改造项目。
+- BCU 采用 [Apache-2.0](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller/blob/v6.3/Licence.txt)，其 [NOTICE](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller/blob/v6.3/NOTICE) 和许可在 Lite 中嵌入 EXE，在 Portable 中随包放入 `BCU` 目录。轻卸是独立改造项目。
