@@ -7,7 +7,33 @@ using Windows.Management.Deployment;
 
 namespace LightUninstall;
 
-internal sealed record Outcome(string Message, bool Verified = false, bool Stop = false, bool Recheck = false);
+internal enum RemovalStatus { Verified, Cancelled, Failed, RestartRequired, Unconfirmed }
+
+internal sealed record Outcome(string Message, RemovalStatus Status = RemovalStatus.Failed, bool Stop = false, bool Recheck = false)
+{
+    internal bool Verified => Status == RemovalStatus.Verified;
+
+    internal static string Summary(IReadOnlyCollection<Outcome> results, int total)
+    {
+        var parts = new List<string>();
+        foreach (var status in Enum.GetValues<RemovalStatus>())
+        {
+            int count = results.Count(result => result.Status == status);
+            if (count == 0) continue;
+            string label = status switch
+            {
+                RemovalStatus.Verified => "已卸载",
+                RemovalStatus.Cancelled => "已取消",
+                RemovalStatus.Failed => "失败",
+                RemovalStatus.RestartRequired => "需重启",
+                _ => "待核实"
+            };
+            parts.Add($"{label} {count} 项");
+        }
+        if (total > results.Count) parts.Add($"未执行 {total - results.Count} 项");
+        return string.Join("，", parts) + "。";
+    }
+}
 
 // The lifetime of this reference is bounded by the wait for this particular launch.
 // Never look up a process by name or PID, or terminate a shared installer service.
@@ -91,9 +117,9 @@ internal static class Removal
 
     internal static Outcome ExitStatus(int code) => code switch
     {
-        0 => new("等待核实"),
-        1223 or 1602 => new("已取消"),
-        3010 or 1641 => new("需要重启，暂不清理", Stop: true),
+        0 => new("等待核实", RemovalStatus.Unconfirmed),
+        1223 or 1602 => new("已取消", RemovalStatus.Cancelled),
+        3010 or 1641 => new("需要重启，暂不清理", RemovalStatus.RestartRequired, Stop: true),
         _ => new($"卸载程序返回 {code}，暂不清理")
     };
 
@@ -128,10 +154,11 @@ internal static class Removal
         {
             stop.ThrowIfCancellationRequested();
             if (RegistrationGone(app))
-                return new("已卸载，登记已移除", Verified: true);
+                return new("已卸载，登记已移除", RemovalStatus.Verified);
             var remaining = timeout - elapsed.Elapsed;
             if (remaining <= TimeSpan.Zero)
-                return new("仍检测到安装登记，尚未确认卸载结果。可稍后在历史记录中重新核验并扫描。", Stop: true, Recheck: true);
+                return new("仍检测到安装登记，尚未确认卸载结果。可稍后在历史记录中重新核验并扫描。",
+                    RemovalStatus.Unconfirmed, Stop: true, Recheck: true);
             progress?.Report($"正在等待卸载登记更新，最多再等 {Math.Ceiling(remaining.TotalSeconds)} 秒");
             await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(remaining.TotalMilliseconds, 1000)), stop);
         }
@@ -142,6 +169,7 @@ internal static class Removal
     {
         try
         {
+            stop.ThrowIfCancellationRequested();
             if (!app.CanUninstall) return new("受保护或无法卸载");
             var list = app.IsPackaged ? Inventory.Packaged() : Inventory.Desktop();
             var current = list.SingleOrDefault(x => x.Identity == app.Identity);
@@ -160,7 +188,7 @@ internal static class Removal
                 if (result.ExtendedErrorCode != null) return new($"移除失败。{result.ErrorText}");
                 if (pm.FindPackagesForUser("").Any(p => p.Id.FullName == app.Identity))
                     return new("应用包仍在系统中");
-                return new("已从当前用户移除", true);
+                return new("已从当前用户移除", RemovalStatus.Verified);
             }
             if (app.IsSteam)
             {
@@ -174,9 +202,9 @@ internal static class Removal
                     await Task.Delay(1000, stop);
                     bool gone = app.Manifest != "" ? !File.Exists(app.Manifest) : !StillRegistered(app.Identity);
                     if (gone && !Inventory.Desktop().Any(x => x.SteamId == app.SteamId))
-                        return new("Steam 已移除游戏", true);
+                        return new("Steam 已移除游戏", RemovalStatus.Verified);
                 }
-                return new("请在 Steam 中确认卸载，再刷新列表", Stop: true);
+                return new("请在 Steam 中确认卸载，再刷新列表", RemovalStatus.Unconfirmed, Stop: true);
             }
 
             var command = DesktopCommand(app, quiet);
@@ -202,9 +230,12 @@ internal static class Removal
                             return new(quiet ? "Windows Installer 卸载失败（1603），暂不清理。请取消静默卸载后重试，查看安装程序提示。"
                                 : "Windows Installer 卸载失败（1603），暂不清理。请检查管理员权限和安装程序日志。");
                         if (code is 1223 or 1602 or 3010 or 1641 || !app.CanReview) return ExitStatus(code);
-                        if (RegistrationGone(app)) return new($"卸载程序返回 {code}，登记已移除", Verified: true);
-                        if (preview != null) await preview();
-                        return new($"卸载程序返回 {code}，未确认卸载完成。", Stop: true, Recheck: true);
+                        // A worker can finish while the read-only preview is being collected.
+                        if (preview != null && StillRegistered(app.Identity)) await preview();
+                        stop.ThrowIfCancellationRequested();
+                        if (RegistrationGone(app)) return new($"卸载程序返回 {code}，登记已移除", RemovalStatus.Verified);
+                        return new($"卸载程序返回 {code}，未确认卸载完成。可稍后在历史记录中补扫。",
+                            RemovalStatus.Unconfirmed, Stop: true, Recheck: true);
                     }
                 }
                 stop.ThrowIfCancellationRequested();
@@ -216,11 +247,11 @@ internal static class Removal
             }
             catch (OperationCanceledException)
             {
-                return new("已停止等待。可稍后在历史记录中重新核验并扫描。", Stop: true, Recheck: true);
+                return new("已停止等待。可稍后在历史记录中重新核验并扫描。", RemovalStatus.Unconfirmed, Stop: true, Recheck: true);
             }
         }
-        catch (OperationCanceledException) { return new("已停止等待，请复查系统状态", Stop: true); }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return new("已取消授权"); }
+        catch (OperationCanceledException) { return new("已停止等待，请复查系统状态", RemovalStatus.Unconfirmed, Stop: true); }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return new("已取消授权", RemovalStatus.Cancelled); }
         catch (Exception ex) { return new($"未完成。{ex.Message}"); }
     }
 }

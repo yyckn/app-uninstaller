@@ -231,7 +231,30 @@ internal static class NavigationChecks
         if (window.InventoryPage.Visibility != Visibility.Visible || window.BackButton.IsEnabled)
             throw new InvalidOperationException("History must return to the original list");
         var target = new InstalledApp("Example", "", "", 0, default, "", "", "", "", "", Command: "dummy");
+        var desktop = target with { Identity = "desktop" };
+        var store = target with { Identity = "store", Name = "Other", IsPackaged = true };
+        window.ApplyInventory([desktop], [store], true);
+        window.SelectAll.IsChecked = true;
+        Click(window.SelectAll);
+        if (!desktop.Selected || store.Selected || !window.Batch.IsEnabled)
+            throw new InvalidOperationException("Select all must be limited to visible results");
+        window.Search.Clear();
+        var same = desktop with { Selected = false };
+        window.ApplyInventory([same], null, true);
+        if (!same.Selected || window.SelectAll.IsChecked != null || window.Rows.Items.Count != 2 ||
+            !window.Batch.IsEnabled || !window.Rows.Items.Contains(store))
+            throw new InvalidOperationException("Refresh must preserve unchanged selections and failed provider rows");
+        var replaced = same with { Command = "other", Selected = false };
+        window.ApplyInventory([replaced], [], true);
+        if (replaced.Selected || window.Batch.IsEnabled || window.Rows.Items.Count != 1)
+            throw new InvalidOperationException("Changed commands must not inherit a previous selection");
+        window.SelectAll.IsChecked = true;
+        Click(window.SelectAll);
+        window.ApplyInventory(null, [], false);
+        if (replaced.Selected || window.SelectAll.IsChecked != false || window.Batch.IsEnabled)
+            throw new InvalidOperationException("After an operation no selection must survive, even on a failed refresh");
         CheckTree(target);
+        RemovalChecks.CheckReview(target);
         var product = Guid.NewGuid();
         var maintenance = target with { ProductCode = product, ModifyCommand = $"MsiExec.exe /I{product:B}" };
         if (new DetailsPage(target).ChangeButton.Visibility != Visibility.Collapsed ||

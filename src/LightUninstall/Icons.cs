@@ -57,8 +57,8 @@ internal static class Icons
 
     private static IEnumerable<string> Package(InstalledApp app)
     {
-        if (!app.IsPackaged || !SteamCatalog.Local(app.IconPath)) yield break;
-        var folder = Path.GetDirectoryName(app.IconPath)!;
+        if (!app.IsPackaged) yield break;
+        var folder = SteamCatalog.Local(app.IconPath) ? Path.GetDirectoryName(app.IconPath) : null;
         if (Directory.Exists(folder))
             foreach (var path in Variants(folder, app.IconPath)) yield return path;
 
@@ -67,12 +67,30 @@ internal static class Icons
         var manifest = Path.Combine(app.Location, "AppxManifest.xml");
         if (!File.Exists(manifest) || new FileInfo(manifest).Length > 2_000_000) yield break;
         var document = System.Xml.Linq.XDocument.Load(manifest);
+        // A sparse package's external logo URI can be stale even when the original
+        // visual assets are available beside AppxManifest.xml.
+        var properties = document.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Properties");
+        var logos = document.Descendants().Where(e => e.Name.LocalName == "VisualElements")
+            .SelectMany(e => new[] { (string?)e.Attribute("Square44x44Logo"), (string?)e.Attribute("Square150x150Logo") })
+            .Append(properties?.Elements().FirstOrDefault(e => e.Name.LocalName == "Logo")?.Value)
+            .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(6);
+        foreach (var relative in logos)
+        {
+            if (!relative.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+                Path.IsPathRooted(relative) || relative.Contains(':') || relative.Split('\\', '/').Contains("..")) continue;
+            var resource = Path.Combine(app.Location, relative);
+            yield return resource;
+            var assets = Path.GetDirectoryName(resource);
+            if (Directory.Exists(assets))
+                foreach (var variant in Variants(assets, resource)) yield return variant;
+        }
         var names = document.Descendants().Select(x => (string?)x.Attribute("Executable"))
             .Where(x => x != null && x.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             .Select(x => Path.GetFileName(x!)).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
         foreach (var name in names)
         {
             yield return Path.Combine(app.Location, name);
+            if (folder == null) continue;
             var parent = new DirectoryInfo(folder);
             for (int i = 0; i < 3 && parent?.Parent != null; i++, parent = parent.Parent)
                 yield return Path.Combine(parent.FullName, name);

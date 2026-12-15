@@ -10,6 +10,7 @@ internal sealed partial class ScanProfile
     private readonly InstalledApp app;
     private readonly InstalledApp[] others;
     private readonly CancellationToken token;
+    private readonly IProgress<string>? progress;
     private readonly HashSet<string> installedNames;
     private readonly HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
@@ -67,12 +68,14 @@ internal sealed partial class ScanProfile
     private static bool Usable(string name) => Recovery.IsSpecific(name) && Recovery.IsSpecific(Normalize(name)) &&
         !Version.TryParse(name.TrimStart('v', 'V'), out _) && name.Any(char.IsLetter);
 
-    internal ScanProfile(InstalledApp target, InstalledApp[] installed, CancellationToken cancellation)
+    internal ScanProfile(InstalledApp target, InstalledApp[] installed, CancellationToken cancellation,
+        IProgress<string>? progress = null)
     {
         app = target;
         others = installed;
         installedNames = new HashSet<string>(installed.Select(a => Normalize(a.Name)), StringComparer.OrdinalIgnoreCase);
         token = cancellation;
+        this.progress = progress;
         AddName(app.Name);
         AddName(Regex.Replace(app.Name, @"(?i)\s+(?:版本\s*|v)?\d+(?:\.\d+)+(?:\s+\(x(?:64|86)\))?$", ""));
         if (SteamCatalog.Local(app.Location))
@@ -132,9 +135,16 @@ internal sealed partial class ScanProfile
     private void Add(Candidate hit) => hits.TryAdd(hit.Display, hit);
     private void Note(string path, string reason) => Add(new(app.Name, path, reason + "，仅供查看", ReadOnly: true));
 
-    internal void Standard()
+    private void Stage(string message)
     {
         token.ThrowIfCancellationRequested();
+        progress?.Report(message);
+        token.ThrowIfCancellationRequested();
+    }
+
+    internal void Standard()
+    {
+        Stage("正在扫描应用文件和文件夹…");
         foreach (var root in Recovery.Roots().Where(SteamCatalog.Local).Distinct(StringComparer.OrdinalIgnoreCase))
             Try(() => Directories(root, false));
         var original = Path.TrimEndingDirectorySeparator(app.Location);
@@ -144,12 +154,15 @@ internal sealed partial class ScanProfile
                 Add(new(app.Name, original, "登记的安装目录"));
             else Note(original, "登记的安装位置不在常用软件目录内或受保护");
         }
+        Stage("正在扫描注册表和自启动项…");
         StandardRegistry();
+        Stage("正在检查桌面和开始菜单快捷方式…");
         Shortcuts();
     }
 
     private void Directories(string root, bool extended)
     {
+        token.ThrowIfCancellationRequested();
         if (!NoLinks(root)) return;
         foreach (string path in Directory.EnumerateDirectories(root, "*", Shallow))
         {

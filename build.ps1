@@ -1,5 +1,37 @@
 param([ValidateSet('Debug','Release')] [string]$Configuration = 'Release', [switch]$Check, [switch]$Integration, [switch]$Package)
 $ErrorActionPreference = 'Stop'
+
+function Publish-LightUninstallPair([string]$Stage, [string]$Artifacts, [string]$Version) {
+    if ($Version -notmatch '^[0-9]+(\.[0-9]+){2,3}([-+][a-zA-Z0-9.-]+)?$') {
+        throw "Invalid project version: $Version"
+    }
+    # Never overwrite a running executable. Only expose a dated release once both files match.
+    $root = Join-Path $Artifacts $Version
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+    $pending = New-Item -ItemType Directory -Path (Join-Path $root ".pending-$stamp")
+    try {
+        $checksums = foreach ($edition in 'Lite','Portable') {
+            $source = Join-Path $Stage "$edition\LightUninstall.exe"
+            $name = "LightUninstall-$Version-$edition-win-x64.exe"
+            $target = Join-Path $pending.FullName $name
+            if ((Get-Item -LiteralPath $source).Length -eq 0) { throw "Empty binary: $source" }
+            $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+            Copy-Item -LiteralPath $source -Destination $target
+            if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $hash) {
+                throw "SHA256 mismatch: $name"
+            }
+            "$hash  $name"
+        }
+        Set-Content -LiteralPath (Join-Path $pending.FullName 'SHA256SUMS.txt') -Value $checksums -Encoding ASCII
+        $release = Rename-Item -LiteralPath $pending.FullName -NewName $stamp -PassThru
+    } catch {
+        Write-Warning "Incomplete release in $($pending.FullName). Existing releases are unchanged."
+        throw
+    }
+    Write-Host "Release directory: $($release.FullName)"
+    $checksums
+}
+
 Push-Location $PSScriptRoot
 try {
     if (-not (Test-Path 'vendor\BCU\source\UninstallTools\UninstallTools.csproj')) {
@@ -23,7 +55,6 @@ try {
     if ($Package) {
         $output = Join-Path $PSScriptRoot "src\LightUninstall\bin\$Configuration\net10.0-windows10.0.19041.0"
         $version = ([xml](Get-Content -Raw 'src\LightUninstall\LightUninstall.csproj')).Project.PropertyGroup.Version
-        $null = New-Item -ItemType Directory -Path 'artifacts' -Force
         $stage = Join-Path $PSScriptRoot 'src\LightUninstall\obj\compact'
         $null = New-Item -ItemType Directory -Path $stage -Force
         dotnet run --file tools/CompressSdk.cs -- $output $stage
@@ -37,10 +68,8 @@ try {
                 -p:DebugType=None -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans `
                 "-p:PublishDir=$stage\$edition" $argsForEdition
             if ($LASTEXITCODE) { throw "$edition publish failed." }
-            $exe = Join-Path $PSScriptRoot "artifacts\LightUninstall-$version-$edition-win-x64.exe"
-            Copy-Item -LiteralPath "$stage\$edition\LightUninstall.exe" -Destination $exe -Force
-            Get-FileHash -LiteralPath $exe -Algorithm SHA256
         }
+        Publish-LightUninstallPair -Stage $stage -Artifacts (Join-Path $PSScriptRoot 'artifacts') -Version $version
     }
 } finally {
     Pop-Location

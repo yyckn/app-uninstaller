@@ -15,6 +15,7 @@ if (args.Length == 3 && args[0] == "--fixture" && Guid.TryParseExact(args[1], "N
     using (var entry = Registry.CurrentUser.OpenSubKey(key))
         if (entry?.GetValue("Marker") as string != args[1]) throw new InvalidOperationException("Unexpected fixture");
     if (args[2] == "cancel") Environment.ExitCode = 1602;
+    else if (args[2] == "nonzero") Environment.ExitCode = 42;
     else if (args[2] == "hang")
     {
         Registry.CurrentUser.DeleteSubKey(key);
@@ -25,6 +26,10 @@ if (args.Length == 3 && args[0] == "--fixture" && Guid.TryParseExact(args[1], "N
 }
 
 NavigationChecks.Run();
+HistoryChecks.Run();
+IconChecks.Run();
+RemovalChecks.CheckOutcomes();
+Console.WriteLine("Recovery journal and uninstall outcome checks passed.");
 foreach (bool dark in new[] { false, true })
 {
     Check(ThemeSettings.IsDark(ThemeChoice.System, dark) == dark, "Follow Windows");
@@ -146,8 +151,10 @@ if (args.Contains("--integration"))
         Check(!changed.Verified && Removal.StillRegistered(entry.Identity), "Changed registration blocked");
         var cancel = await Removal.Execute(entry, false, default);
         Check(cancel.Message == "已取消" && Removal.StillRegistered(entry.Identity), "Cancellation: " + cancel.Message);
-        Check(Recovery.Scan(entry, false).Count == 0, "Blocked cleanup after cancel");
-        Check(Recovery.Scan(entry, true).Any(c => c.Path == location), "Manual review");
+        Check(Recovery.Scan(entry, false) is { Items.Count: 0, BlockedReason: not null }, "Blocked cleanup after cancel");
+        Check(Recovery.Scan(entry with { Version = "changed" }, true) is { Items.Count: 0, BlockedReason: not null },
+            "Changed registration must not be reported as a clean scan");
+        Check(Recovery.Scan(entry, true).Items.Any(c => c.Path == location), "Manual review");
         var timeout = await Removal.WaitForRegistrationAsync(entry, default, null, TimeSpan.Zero);
         Check(!timeout.Verified && timeout.Stop && timeout.Recheck, "Timeout must remain unverified and retryable");
         var replay = new ScanSource(entry.Identity, entry.Publisher, entry.Location).ForReview(entry.Name);
@@ -159,7 +166,7 @@ if (args.Contains("--integration"))
         bool previewed = false;
         var verification = Removal.Execute(entry, true, default, progress, preview: () =>
         {
-            previewed = Recovery.Scan(entry, false, preview: true).Any(c => c.Path == location);
+            previewed = Recovery.Scan(entry, false, preview: true).Items.Any(c => c.Path == location);
             return Task.CompletedTask;
         });
         await waiting.Task.WaitAsync(TimeSpan.FromSeconds(60));
@@ -171,7 +178,7 @@ if (args.Contains("--integration"))
         Registry.CurrentUser.DeleteSubKey(keyPath);
         var removed = await verification.WaitAsync(TimeSpan.FromSeconds(10));
         Check(removed.Verified && !Removal.StillRegistered(entry.Identity), "Verified removal: " + removed.Message);
-        Check(Removal.RegistrationGone(replay) && Recovery.Scan(replay, false).Any(c => c.Path == location), "Verified rescan");
+        Check(Removal.RegistrationGone(replay) && Recovery.Scan(replay, false).Items.Any(c => c.Path == location), "Verified rescan");
         Check(Recovery.LegacyMatches(name).Contains(location), "Name-only history preview");
         Directory.CreateDirectory(updater);
         Directory.CreateDirectory(similar);
@@ -181,7 +188,7 @@ if (args.Contains("--integration"))
         File.Delete(fakeExe);
         notifications.SetValue(association, 1, RegistryValueKind.DWord);
         notifications.SetValue(siblingValue, 5, RegistryValueKind.DWord);
-        var standard = Recovery.Scan(localized, false, deep: false);
+        var standard = Recovery.Scan(localized, false, deep: false).Items;
         Check(standard.Any(c => c.Path == location && !c.ReadOnly) &&
             standard.Any(c => c.Path == updater && !c.ReadOnly) && standard.All(c => c.Path != similar),
             "Localized application name, installer alias, updater, no arbitrary prefix matches");
@@ -204,7 +211,11 @@ if (args.Contains("--integration"))
         Recovery.Rename(value, backup, true);
         Check(!Recovery.Exists(value, backup) && notifications.GetValue(association) is 1 &&
               notifications.GetValue(siblingValue) is 5, "Registry value restore");
-        var leftovers = Recovery.Scan(entry, false);
+        var stages = new List<string>();
+        var leftovers = Recovery.Scan(entry, false, progress: new RemovalChecks.ProgressSink(stages.Add)).Items;
+        Check(stages.First().Contains("安装登记") && stages.Any(s => s.Contains("注册表")) &&
+            stages.Any(s => s.Contains("快捷方式")) && stages.Any(s => s.Contains("计划任务")) &&
+            stages.Last().Contains("BCU"), "Deep scan phase progress");
         Check(leftovers.Any(c => c.Path == similar && c.ReadOnly), "Deep fuzzy matches are informational only");
         var directory = leftovers.Single(c => !c.Registry && c.Path == location);
         var setting = leftovers.Single(c => c.Registry && c.Path == name);
@@ -223,6 +234,18 @@ if (args.Contains("--integration"))
         File.WriteAllText(remove, "remove");
         var tree = ResidualNode.Build(name, [directory], default, out var skipped);
         Check(skipped == 0, "Nested fixture");
+        using (var stop = new CancellationTokenSource())
+        {
+            tree.Selected = true;
+            var partial = tree.Clean(entry, false, false, stop.Token, new RemovalChecks.ProgressSink(status =>
+            {
+                if (status.Contains("已处理")) stop.Cancel();
+            }));
+            Check(partial.Cancelled && partial.Folders == 1 && partial.Files == 0 && partial.Failed == 0 &&
+                !Directory.Exists(empty) && File.Exists(keep) && File.Exists(remove), "Stop between selected items");
+            Directory.CreateDirectory(empty);
+            tree = ResidualNode.Build(name, [directory], default, out _);
+        }
         tree.Selected = true;
         tree.Selection().Single(n => n.Display == keep).Selected = false;
         File.WriteAllText(later, "created after scan");
@@ -255,7 +278,27 @@ if (args.Contains("--integration"))
         child.End();
         var ended = await pending.WaitAsync(TimeSpan.FromSeconds(8));
         Check(child.Forced && cleared && ended.Verified && ended.Message.Contains("强制结束"), "Force-end then verify: " + ended.Message);
-        Console.WriteLine("Integration passed: localized aliases, updater, read-only fuzzy matches, isolated value + restore, cancellation, delayed removal, tree cleanup, changed files, HKCU recovery and hung fixture.");
+        using (var registration = Registry.CurrentUser.CreateSubKey(keyPath))
+        {
+            registration.SetValue("Marker", id);
+            registration.SetValue("DisplayName", name);
+            registration.SetValue("InstallLocation", location);
+            registration.SetValue("UninstallString", $"\"{Environment.ProcessPath}\" --fixture {id} nonzero");
+        }
+        var launcher = Inventory.Desktop().Single(x => x.Name == name);
+        var inconclusive = await Removal.Execute(launcher, false, default, preview: () => Task.CompletedTask);
+        Check(inconclusive.Status == RemovalStatus.Unconfirmed && inconclusive.Stop && inconclusive.Recheck &&
+            Removal.StillRegistered(entry.Identity), "Nonzero launch with registration retained must stay read-only");
+        var completed = await Removal.Execute(launcher, false, default, preview: () =>
+        {
+            using (var registration = Registry.CurrentUser.OpenSubKey(keyPath))
+                Check(registration?.GetValue("Marker") as string == id, "Unexpected nonzero fixture");
+            Registry.CurrentUser.DeleteSubKey(keyPath);
+            return Task.CompletedTask;
+        });
+        Check(completed.Verified && completed.Message.Contains("42") && !completed.Recheck &&
+            !Removal.StillRegistered(entry.Identity), "Registration removed during nonzero launch preview");
+        Console.WriteLine("Integration passed: alias matching, scan stages, selective cleanup, cancellation, changed files, registry recovery, delayed, hung and nonzero launcher fixtures.");
     }
     finally
     {

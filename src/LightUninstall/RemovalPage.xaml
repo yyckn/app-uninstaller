@@ -8,10 +8,13 @@
       <ProgressBar x:Name="Progress" Height="4" Margin="0,0,0,12" Visibility="Collapsed"/>
       <Button x:Name="EndProcess" Content="已卸载完成？强制结束卸载进程" HorizontalAlignment="Left"
               Visibility="Collapsed" Click="EndProcessClick"/>
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-        <Button x:Name="Cancel" MinWidth="96" Content="取消" Click="CancelClick"/>
-        <Button x:Name="Run" Style="{DynamicResource AccentButtonStyle}" MinWidth="112" Margin="8,0,0,0" Content="确认卸载" Click="RunClick"/>
-      </StackPanel>
+      <DockPanel Margin="0,8,0,0">
+        <Button x:Name="ViewReport" Content="查看结果" Visibility="Collapsed" Click="ViewReportClick" DockPanel.Dock="Left"/>
+        <WrapPanel HorizontalAlignment="Right">
+          <Button x:Name="Cancel" MinWidth="96" Content="取消" Click="CancelClick"/>
+          <Button x:Name="Run" Style="{DynamicResource AccentButtonStyle}" MinWidth="112" Margin="8,0,0,0" Content="确认卸载" Click="RunClick"/>
+        </WrapPanel>
+      </DockPanel>
     </StackPanel>
     <Grid x:Name="Body" VerticalAlignment="Top">
       <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

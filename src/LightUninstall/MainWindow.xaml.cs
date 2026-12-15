@@ -155,7 +155,7 @@ public partial class MainWindow : Window
     private async void Start(object sender, RoutedEventArgs e) => await ReadAsync();
     private async void Reload(object sender, RoutedEventArgs e) => await ReadAsync();
 
-    private async Task ReadAsync()
+    private async Task ReadAsync(bool preserveSelection = true)
     {
         if (loading) return;
         loading = true;
@@ -165,35 +165,50 @@ public partial class MainWindow : Window
         Status.Text = "正在刷新…";
         Notice.Visibility = Visibility.Collapsed;
         var issues = new List<string>();
-        int remaining = 2;
-        async Task Load(bool packaged, Func<List<InstalledApp>> read)
+        async Task<List<InstalledApp>?> Load(string source, Func<List<InstalledApp>> read)
         {
             try
             {
                 var result = await Task.Run(read);
-                apps.RemoveAll(app => app.IsPackaged == packaged);
-                apps.AddRange(result);
-                // Show first results immediately on startup. On refresh swap the
-                // list only once, so old and new snapshots don't flash on screen.
-                if (remaining == 2 && Rows.ItemsSource == null && result.Count > 0)
+                // First paint can be partial. During refresh keep filtering, details and
+                // checkboxes on the same snapshot until both providers have finished.
+                if (apps.Count == 0 && result.Count > 0)
                 {
+                    apps.AddRange(result);
                     UpdateCounts();
                     Render();
                 }
+                return result;
             }
             catch (Exception ex)
             {
-                var source = packaged ? "打包应用" : "桌面应用";
                 issues.Add($"{source}读取失败，已有结果未更新。{ex.Message}");
+                return null;
             }
-            finally { remaining--; }
         }
-        await Task.WhenAll(Load(false, Inventory.Desktop), Load(true, Inventory.Packaged));
+        var results = await Task.WhenAll(Load("桌面应用", Inventory.Desktop), Load("商店应用", Inventory.Packaged));
         loading = false;
         Refresh.IsEnabled = true;
         Notice.Text = string.Join(Environment.NewLine, issues);
         Notice.Visibility = Visible(issues.Count > 0);
         Status.Text = issues.Count == 0 ? $"上次刷新  {DateTime.Now:HH:mm:ss}" : "刷新未完成";
+        ApplyInventory(results[0], results[1], preserveSelection);
+    }
+
+    internal void ApplyInventory(List<InstalledApp>? desktop, List<InstalledApp>? packaged, bool preserveSelection)
+    {
+        // Null means the provider failed, whereas an empty result means all of its
+        // applications disappeared. Never carry a checkmark across a changed record.
+        var next = desktop ?? apps.Where(a => !a.IsPackaged).ToList();
+        var store = packaged ?? apps.Where(a => a.IsPackaged).ToList();
+        var selected = apps.Where(a => preserveSelection && a.Selected && a.CanUninstall)
+            .Select(a => a with { Selected = false }).ToHashSet();
+        apps.Clear();
+        foreach (var item in next.Concat(store))
+        {
+            item.Selected = selected.Contains(item.Selected ? item with { Selected = false } : item);
+            apps.Add(item);
+        }
         UpdateCounts();
         Render();
     }
@@ -494,7 +509,7 @@ public partial class MainWindow : Window
         Heading.Text = PageTitle;
         Transition(button, back);
         UpdateNavigation();
-        if (refresh) _ = ReadAsync();
+        if (refresh) _ = ReadAsync(preserveSelection: false);
     }
 
     private void UpdateNavigation()
@@ -523,7 +538,7 @@ public partial class MainWindow : Window
     private void GoBack()
     {
         if (pending != null) { Answer(false); return; }
-        if (RemovalView?.Busy == true) return;
+        if (RemovalView?.Busy == true || RemovalView?.TryReturnToReview() == true) return;
         while (trail.TryPop(out var next))
         {
             if (next == active || (next.Category == Section.Steam && Steam.Visibility != Visibility.Visible)) continue;

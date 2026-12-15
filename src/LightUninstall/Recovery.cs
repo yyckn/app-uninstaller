@@ -39,6 +39,8 @@ internal sealed record LogItem(DateTime Time, string App, string Result, Candida
     public bool Restorable => Item != null && Backup != null && Recovery.Exists(Item, Backup);
 }
 
+internal sealed record ScanResult(List<Candidate> Items, string? BlockedReason = null);
+
 internal static class Recovery
 {
     private static readonly string Folder = Path.Combine(Environment.GetFolderPath(
@@ -85,17 +87,20 @@ internal static class Recovery
         if (!SteamCatalog.Local(path) || !(backup ? IsBackup(Path.GetFileName(path)) : IsSpecific(Path.GetFileName(path))) ||
             !(vendorChild || roots.Contains(parentPath, StringComparer.OrdinalIgnoreCase)) ||
             !path.Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) ||
-            Overlap(path, AppContext.BaseDirectory) || Overlap(path, Folder)) return false;
+            Overlap(path, AppContext.BaseDirectory) || Overlap(path, Folder) ||
+            (Environment.ProcessPath is { } executable && Overlap(path, executable))) return false;
         for (var parent = new DirectoryInfo(path); parent != null; parent = parent.Parent)
             if ((parent.Attributes & FileAttributes.ReparsePoint) != 0) return false;
         return others.All(other => !SteamCatalog.Local(other.Location) || !Overlap(other.Location, path));
     }
 
     // v0.4 only recorded a display name, so matches must remain informational.
-    internal static List<string> LegacyMatches(string name)
+    internal static List<string> LegacyMatches(string name, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (!IsSpecific(name)) return [];
         var inventory = Inventory.Desktop();
+        token.ThrowIfCancellationRequested();
         if (inventory.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("仍有同名应用登记，暂不扫描。");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
@@ -106,10 +111,12 @@ internal static class Recovery
         using var software = Registry.CurrentUser.OpenSubKey("Software");
         foreach (var label in names)
         {
+            token.ThrowIfCancellationRequested();
             using var key = software?.OpenSubKey(label);
             if (key != null) matches.Add(@"HKEY_CURRENT_USER\Software\" + label);
             foreach (var root in Roots().Where(SteamCatalog.Local))
             {
+                token.ThrowIfCancellationRequested();
                 var path = Path.Combine(root, label);
                 if (Directory.Exists(path)) matches.Add(path);
             }
@@ -118,10 +125,12 @@ internal static class Recovery
         var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var root in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
         {
+            token.ThrowIfCancellationRequested();
             var path = Environment.GetFolderPath(root);
             if (!SteamCatalog.Local(path) || !Directory.Exists(path)) continue;
             foreach (var vendor in Directory.EnumerateDirectories(path, "*", options))
             {
+                token.ThrowIfCancellationRequested();
                 foreach (var label in names)
                 {
                     var child = Path.Combine(vendor, label);
@@ -129,44 +138,92 @@ internal static class Recovery
                 }
             }
         }
+        token.ThrowIfCancellationRequested();
         return matches.ToList();
     }
 
-    internal static List<Candidate> Scan(InstalledApp app, bool force, bool deep = true, bool preview = false,
-        CancellationToken token = default)
+    internal static ScanResult Scan(InstalledApp app, bool force, bool deep = true, bool preview = false,
+        CancellationToken token = default, IProgress<string>? progress = null)
     {
-        if (!app.IsDesktop || app.IsComponent || (force && !app.CanReview)) return [];
+        token.ThrowIfCancellationRequested();
+        if (!app.IsDesktop || app.IsComponent || (force && !app.CanReview))
+            return new([], "此应用不支持所选扫描方式。");
+        progress?.Report("正在核对安装登记…");
+        token.ThrowIfCancellationRequested();
         var all = Inventory.Desktop();
-        var current = all.FirstOrDefault(x => x.Identity == app.Identity);
+        token.ThrowIfCancellationRequested();
+        var current = all.FirstOrDefault(x => x.Identity.Equals(app.Identity, StringComparison.OrdinalIgnoreCase));
         if (force && (current == null || !current.CanReview || current.Name != app.Name ||
-            current.Location != app.Location || current.Command != app.Command)) return [];
-        if (!force && !preview && (current != null || Removal.StillRegistered(app.Identity))) return [];
+            current.Location != app.Location || current.Command != app.Command || current.Version != app.Version ||
+            current.Publisher != app.Publisher || current.QuietCommand != app.QuietCommand))
+            return new([], "应用登记已变化，请刷新列表后重新核对。");
+        if (!force && !preview && (current != null || Removal.StillRegistered(app.Identity)))
+            return new([], "仍检测到安装登记，请先确认卸载已完成。");
         if (preview && current != null && (current.Name != app.Name || current.Location != app.Location ||
-            current.IsComponent || current.Publisher != app.Publisher)) return [];
-        var others = all.Where(x => x.Identity != app.Identity).ToArray();
-        if (others.Any(x => x.Name.Equals(app.Name, StringComparison.OrdinalIgnoreCase))) return [];
-        var profile = new ScanProfile(app, others, token);
+            current.IsComponent || current.Publisher != app.Publisher))
+            return new([], "应用登记已变化，无法预览残留。");
+        var others = all.Where(x => !x.Identity.Equals(app.Identity, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (others.Any(x => x.Name.Equals(app.Name, StringComparison.OrdinalIgnoreCase)))
+            return new([], "仍有同名应用，无法确认残留归属。");
+        var profile = new ScanProfile(app, others, token, progress);
         profile.Standard();
         if (deep) profile.Deep();
-        return profile.Results;
+        token.ThrowIfCancellationRequested();
+        return new(profile.Results);
     }
 
     internal static void Record(LogItem entry)
     {
         Directory.CreateDirectory(Folder);
-        File.AppendAllText(Journal, JsonSerializer.Serialize(entry) + Environment.NewLine);
+        Append(Journal, entry);
     }
 
-    internal static IEnumerable<LogItem> Read()
+    internal static void Append(string journal, LogItem entry)
     {
-        if (!File.Exists(Journal)) yield break;
-        foreach (var line in File.ReadLines(Journal).Reverse())
+        var data = JsonSerializer.SerializeToUtf8Bytes(entry);
+        using var stream = new FileStream(journal, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+        // A crash can leave a partial last line. Keep it separate from the next recovery address.
+        if (stream.Length > 0)
         {
-            LogItem? record;
-            try { record = JsonSerializer.Deserialize<LogItem>(line); }
-            catch (JsonException) { continue; }
-            if (record != null) yield return record;
+            stream.Seek(-1, SeekOrigin.End);
+            if (stream.ReadByte() != '\n') stream.WriteByte((byte)'\n');
         }
+        stream.Write(data);
+        stream.Write("\r\n"u8);
+        stream.Flush(flushToDisk: true);
+    }
+
+    internal static (List<LogItem> Items, int Skipped) ReadHistory(string? journal = null)
+    {
+        var items = new List<LogItem>();
+        int skipped = 0;
+        try
+        {
+            using var stream = File.Open(journal ?? Journal, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            while (reader.ReadLine() is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                LogItem? record;
+                try { record = JsonSerializer.Deserialize<LogItem>(line); }
+                catch (JsonException) { skipped++; continue; }
+                if (record == null || record.Time == default || string.IsNullOrWhiteSpace(record.App) ||
+                    string.IsNullOrWhiteSpace(record.Result) ||
+                    (record.Item is { } item && (string.IsNullOrWhiteSpace(item.Path) ||
+                        record.Backup == null || !IsBackup(record.Backup))) ||
+                    (record.Source is { } source && (string.IsNullOrWhiteSpace(source.Identity) ||
+                        !source.Identity.Contains('\\') || source.Publisher == null || source.Location == null)))
+                {
+                    skipped++;
+                    continue;
+                }
+                items.Add(record);
+            }
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        items.Reverse();
+        return (items, skipped);
     }
 
     private const string Prefix = "LightUninstall-Backup-";
@@ -179,7 +236,8 @@ internal static class Recovery
     internal static bool Exists(Candidate item, string backup)
     {
         if (!IsBackup(backup) || string.IsNullOrWhiteSpace(item.Path) || item.ReadOnly) return false;
-        if (!item.Registry) return SteamCatalog.Local(item.Path) && Directory.Exists(Sibling(item, backup));
+        if (!item.Registry) return SteamCatalog.Local(item.Path) && Path.GetDirectoryName(item.Path) != null &&
+            Directory.Exists(Sibling(item, backup));
         return RegistryResidue.Exists(item, backup);
     }
 
@@ -210,7 +268,7 @@ internal static class Recovery
         Rename(item, backup, false);
     }
 
-    internal static void Recycle(LogItem entry)
+    internal static string Recycle(LogItem entry)
     {
         if (!entry.Recyclable) throw new InvalidOperationException("目录备份不存在。");
         var path = Sibling(entry.Item!, entry.Backup!);
@@ -218,13 +276,25 @@ internal static class Recovery
         Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path,
             Microsoft.VisualBasic.FileIO.UIOption.AllDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin,
             Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
-        Record(new(DateTime.Now, entry.App, $"已交由 Windows 清理  {entry.Label}"));
+        return LogCompletion(entry, "已交由 Windows 清理");
     }
 
-    internal static void Restore(LogItem entry)
+    internal static string Restore(LogItem entry)
     {
         if (!entry.Restorable) throw new InvalidOperationException("备份不存在。");
         Rename(entry.Item!, entry.Backup!, true);
-        Record(new(DateTime.Now, entry.App, $"已恢复 {entry.Label}"));
+        return LogCompletion(entry, "已恢复");
+    }
+
+    private static string LogCompletion(LogItem entry, string action)
+    {
+        // The backup is gone after success. Its dynamic Label would now say "unavailable".
+        var message = $"{action}  {entry.Item!.Display}";
+        try { Record(new(DateTime.Now, entry.App, message)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return $"{message}。无法保存历史记录。{ex.Message}";
+        }
+        return action + "。";
     }
 }

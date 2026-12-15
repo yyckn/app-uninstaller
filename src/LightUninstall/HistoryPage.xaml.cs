@@ -26,11 +26,17 @@ public partial class HistoryPage : UserControl
     {
         try
         {
-            var items = Recovery.Read().ToList();
+            var (items, skipped) = Recovery.ReadHistory();
+            ReadWarning.Text = skipped == 0 ? "" : $"已跳过 {skipped} 条不完整或损坏的记录。原始历史文件已保留。";
             Records.ItemsSource = items;
-            Empty.Visibility = items.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+            Empty.Visibility = items.Count > 0 || skipped > 0 ? Visibility.Collapsed : Visibility.Visible;
         }
-        catch (Exception ex) { Message.Text = ex.Message; }
+        catch (Exception ex)
+        {
+            Empty.Visibility = Visibility.Collapsed;
+            Records.ItemsSource = null;
+            ReadWarning.Text = "无法读取历史记录，请稍后重新打开此页面。" + ex.Message;
+        }
     }
 
     private async void Recycle(object sender, RoutedEventArgs e)
@@ -38,7 +44,7 @@ public partial class HistoryPage : UserControl
         var item = (LogItem)((Button)sender).DataContext;
         if (!await confirm("清理隔离副本", $"回收后，轻卸无法直接恢复此副本。若系统提示永久删除，请仔细核实。\n\n{item.Item?.Display}", "移至回收站")) return;
         Message.Text = "";
-        try { Recovery.Recycle(item); }
+        try { Message.Text = Recovery.Recycle(item); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Message.Text = "清理未完成。" + ex.Message; }
         Refresh();
@@ -49,7 +55,7 @@ public partial class HistoryPage : UserControl
         var item = (LogItem)((Button)sender).DataContext;
         if (!await confirm("恢复到原位置？", item.Label, "恢复")) return;
         Message.Text = "";
-        try { Recovery.Restore(item); }
+        try { Message.Text = Recovery.Restore(item); }
         catch (Exception ex) { Message.Text = "恢复未完成。" + ex.Message; }
         Refresh();
     }

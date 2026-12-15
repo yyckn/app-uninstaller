@@ -170,11 +170,30 @@ internal sealed class ResidualNode : INotifyPropertyChanged
         }
     }
 
-    internal CleanupResult Clean(InstalledApp app, bool force, bool deep, CancellationToken token)
+    internal CleanupResult Clean(InstalledApp app, bool force, bool deep, CancellationToken token,
+        IProgress<string>? progress = null)
     {
         if (Kind != ResidualKind.Application) throw new InvalidOperationException();
         var result = new CleanupResult();
-        var allowed = Recovery.Scan(app, force, deep, token: token).Where(c => !c.ReadOnly).ToHashSet();
+        ScanResult scan;
+        try
+        {
+            scan = Recovery.Scan(app, force, deep, token: token, progress: progress);
+            token.ThrowIfCancellationRequested();
+            if (scan.BlockedReason != null)
+            {
+                result.Fail(app.Name, scan.BlockedReason);
+                return result;
+            }
+            progress?.Report("复核完成，正在清理所选残留…");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            result.Cancelled = true;
+            return result;
+        }
+        var allowed = scan.Items.Where(c => !c.ReadOnly).ToHashSet();
+        long nextUpdate = 0;
         foreach (var root in children.SelectMany(group => group.children).Where(c => c.CanSelect && c.Selected != false))
         {
             if (token.IsCancellationRequested) break;
@@ -193,26 +212,35 @@ internal sealed class ResidualNode : INotifyPropertyChanged
                     {
                         Recovery.Quarantine(app, item);
                         result.Keys++;
-                        continue;
-                    }
-                    node.ValidatePath();
-                    if (node.Kind == ResidualKind.File)
-                    {
-                        FileSystem.DeleteFile(node.Display, UIOption.OnlyErrorDialogs,
-                            RecycleOption.SendToRecycleBin, UICancelOption.ThrowException);
-                        result.Files++;
                     }
                     else
                     {
-                        // Never recursively remove unselected, inaccessible or newly created children.
-                        Directory.Delete(node.Display, recursive: false);
-                        result.Folders++;
+                        node.ValidatePath();
+                        if (token.IsCancellationRequested) break;
+                        if (node.Kind == ResidualKind.File)
+                        {
+                            FileSystem.DeleteFile(node.Display, UIOption.OnlyErrorDialogs,
+                                RecycleOption.SendToRecycleBin, UICancelOption.ThrowException);
+                            result.Files++;
+                        }
+                        else
+                        {
+                            // Never recursively remove unselected, inaccessible or newly created children.
+                            Directory.Delete(node.Display, recursive: false);
+                            result.Folders++;
+                        }
                     }
                 }
                 catch (OperationCanceledException) { result.Cancelled = true; return result; }
                 catch (Exception ex) { result.Fail(node.Display, ex.Message); }
+                if (progress != null && !token.IsCancellationRequested && Environment.TickCount64 >= nextUpdate)
+                {
+                    nextUpdate = Environment.TickCount64 + 250;
+                    progress.Report($"正在清理，已处理 {result.Files + result.Folders + result.Keys} 项，失败 {result.Failed} 项");
+                }
             }
         }
+        result.Cancelled = token.IsCancellationRequested;
         return result;
     }
 }
