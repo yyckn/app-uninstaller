@@ -157,7 +157,7 @@ internal static class NavigationChecks
             return args.Handled;
         }
 
-        if (window.Preferences.VersionLabel.Text != "版本 1.1.0" ||
+        if (window.Preferences.VersionLabel.Text != "版本 1.2.0" ||
             window.Preferences.ProjectAddress.Text != "https://github.com/yyckn/app-uninstaller")
             throw new InvalidOperationException("Development version or project address changed");
         var root = (FrameworkElement)window.Content;

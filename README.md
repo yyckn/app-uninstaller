@@ -13,10 +13,10 @@
 
 | 版本 | 文件 | 运行要求 |
 | --- | --- | --- |
-| **Lite 轻量版** | `LightUninstall-1.1.0-Lite-win-x64.exe` | 约 2.9 MB。使用系统自带的 .NET Framework 4.8 或更高版本，无需另装 .NET 10，单个 EXE 即可离线启动 |
-| Portable 独立版 | `LightUninstall-1.1.0-Portable-win-x64.exe` | 约 78 MB。内置 .NET 10 桌面运行时，适合系统 .NET Framework 组件缺失的环境 |
+| **Lite 轻量版** | `LightUninstall-1.2.0-Lite-win-x64.exe` | 约 2.9 MB。使用系统自带的 .NET Framework 4.8 或更高版本，无需另装 .NET 10，单个 EXE 即可离线启动 |
+| Portable 独立版 | `LightUninstall-1.2.0-Portable-win-x64.exe` | 约 78 MB。内置 .NET 10 桌面运行时，适合系统 .NET Framework 组件缺失的环境 |
 
-Lite 从内存加载随 EXE 嵌入的依赖，首次启动无需下载运行时或解压到程序目录。精简系统若移除了 .NET Framework，请恢复系统组件或使用 Portable。Portable 首次启动时会将组件释放到用户临时目录的 `.net` 缓存。早期发布的 1.1.0 Lite 仍需 .NET 10 桌面运行时，请按构建来源区分。
+从 1.2.0 起，Lite 从内存加载随 EXE 嵌入的依赖，首次启动无需下载运行时或解压到程序目录。精简系统若移除了 .NET Framework，请恢复系统组件或使用 Portable。Portable 首次启动时会将组件释放到用户临时目录的 `.net` 缓存。
 
 平时使用普通用户权限即可。为所有用户安装的 MSI 在静默卸载时会请求管理员授权。
 
