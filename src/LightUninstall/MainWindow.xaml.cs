@@ -32,8 +32,11 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+#if !NETFRAMEWORK
         if (((App)Application.Current).HasWindowing)
             TallTitleBar.TryEnable(this, AppTitle);
+#endif
+        WindowBackdrop.Attach(this, (App)Application.Current);
     }
 
     public MainWindow()
@@ -222,6 +225,7 @@ public partial class MainWindow : Window
             active = active with { Category = Section.All };
             if (active.Page != Screen.Settings) All.IsChecked = true;
             SetCategory(Section.All);
+            Search.Clear();
         }
         for (int i = 0; i < sections.Length; i++)
             sections[i].DataContext = apps.Count(a => a.In((Section)i)).ToString();
@@ -487,12 +491,13 @@ public partial class MainWindow : Window
                 if (trail.TryPeek(out var top) && top == next) trail.Pop();
             }
         }
+        var categoryChanged = current != next.Category;
+        var tabChanged = categoryChanged || active.Page == Screen.Settings || next.Page == Screen.Settings;
         active = next;
-        if (current != next.Category)
-        {
-            SetCategory(next.Category);
-            Render();
-        }
+        if (categoryChanged) SetCategory(next.Category);
+        // Clearing raises TextChanged, which renders the new category once.
+        if (tabChanged && Search.Text.Length > 0) Search.Clear();
+        else if (categoryChanged) Render();
 
         var button = next.Page == Screen.Settings ? Settings : sections[(int)current];
         button.IsChecked = true;

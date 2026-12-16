@@ -7,7 +7,9 @@ public partial class App : Application
 {
     internal event Action<bool>? ThemeChanged;
     internal bool IsDark => dark == true;
+#if !NETFRAMEWORK
     internal bool HasWindowing { get; private set; }
+#endif
     private readonly ThemeSettings settings = new();
     private bool? dark;
     internal ThemeChoice Choice { get; private set; }
@@ -24,7 +26,9 @@ public partial class App : Application
         Environment.SetEnvironmentVariable("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY", AppContext.BaseDirectory);
 #endif
         base.OnStartup(e);
+#if !NETFRAMEWORK
         HasWindowing = TallTitleBar.Initialize();
+#endif
         Choice = settings.Load();
         ApplyTheme();
         SystemEvents.UserPreferenceChanged += PreferenceChanged;
@@ -41,7 +45,9 @@ public partial class App : Application
     {
         SystemEvents.UserPreferenceChanged -= PreferenceChanged;
         Activated -= AppActivated;
+#if !NETFRAMEWORK
         if (HasWindowing) TallTitleBar.Shutdown();
+#endif
         base.OnExit(e);
     }
 

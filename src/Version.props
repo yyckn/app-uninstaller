@@ -1,7 +1,8 @@
 <Project>
   <PropertyGroup>
     <!-- Both distributions use the same release version. -->
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
+    <ApplicationIcon>$(MSBuildThisFileDirectory)LightUninstall.ico</ApplicationIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <RepositoryUrl>https://github.com/yyckn/app-uninstaller</RepositoryUrl>
   </PropertyGroup>

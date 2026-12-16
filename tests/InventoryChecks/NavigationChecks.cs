@@ -157,12 +157,15 @@ internal static class NavigationChecks
             return args.Handled;
         }
 
-        if (window.Preferences.VersionLabel.Text != "版本 1.2.0" ||
+        if (window.Preferences.VersionLabel.Text != "版本 1.3.0" ||
             window.Preferences.ProjectAddress.Text != "https://github.com/yyckn/app-uninstaller")
             throw new InvalidOperationException("Development version or project address changed");
         var root = (FrameworkElement)window.Content;
         window.Search.Text = "example";
         Click(window.Desktop);
+        if (window.Search.Text != "" || window.ClearSearch.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Sidebar category change must reset search");
+        window.Search.Text = "example";
         window.AppTitle.Visibility = Visibility.Visible;
         foreach (var (width, steam) in new[] { (1118, true), (920, true), (919, true), (672, true),
                      (671, true), (650, true), (560, true), (520, true), (500, true), (499, true), (404, true), (450, true),
@@ -234,9 +237,12 @@ internal static class NavigationChecks
             throw new InvalidOperationException("Must retain sort on resize");
         window.AdaptLayout(404);
         Click(window.Packaged);
-        if (window.Heading.Text != "微软商店应用")
+        if (window.Heading.Text != "微软商店应用" || window.Search.Text != "")
             throw new InvalidOperationException("Top navigation must preserve the full page title");
+        window.Search.Text = "store";
         Click(window.BackButton);
+        if (window.Search.Text != "") throw new InvalidOperationException("Back across tabs must clear search");
+        window.Search.Text = "example";
         Click(window.Settings);
         if (!window.BackButton.IsEnabled || window.Preferences.Visibility != Visibility.Visible)
             throw new InvalidOperationException("Settings route");
@@ -246,11 +252,12 @@ internal static class NavigationChecks
         if (!MouseEvent(MouseButton.XButton1, Mouse.PreviewMouseDownEvent) ||
             !MouseEvent(MouseButton.XButton1, Mouse.PreviewMouseUpEvent) ||
             window.Desktop.IsChecked != true || window.InventoryPage.Visibility != Visibility.Visible ||
-            window.Search.Text != "example" || !window.BackButton.IsEnabled)
+            window.Search.Text != "" || !window.BackButton.IsEnabled)
             throw new InvalidOperationException("A side click must return exactly one level");
         Click(window.BackButton);
         if (window.All.IsChecked != true || window.BackButton.IsEnabled)
             throw new InvalidOperationException("Back should stop at root");
+        window.Search.Text = "example";
         Click(window.HistoryButton);
         var history = window.SubPage.Content;
         if (window.Heading.Text != "历史记录") throw new InvalidOperationException("Header title");

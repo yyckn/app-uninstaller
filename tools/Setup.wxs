@@ -1,0 +1,32 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="轻卸" Manufacturer="yyckn" Version="$(Version)" Language="2052" Codepage="936"
+           Scope="perUser" InstallerVersion="500" UpgradeCode="1E71DD8F-4510-4250-9C97-AF29B7167670">
+    <SummaryInformation Codepage="936" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已安装更高版本的轻卸。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Property Id="LIMITUI" Value="1" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/yyckn/app-uninstaller" />
+    <Icon Id="LightUninstall.ico" SourceFile="src\LightUninstall.ico" />
+    <Property Id="ARPPRODUCTICON" Value="LightUninstall.ico" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="LightUninstall">
+          <Component Id="Application" Guid="E994155F-E58F-4DBD-9054-24CBBB9F86EF">
+            <File Id="LightUninstallExe" Source="$(AppExe)" />
+            <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="轻卸"
+                      Target="[#LightUninstallExe]" WorkingDirectory="INSTALLFOLDER" Icon="LightUninstall.ico" />
+            <RegistryValue Root="HKCU" Key="Software\yyckn\LightUninstall" Name="InstallPath"
+                           Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+            <RemoveFolder Id="RemoveAppDirectory" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+    <Feature Id="Main" Title="轻卸" Level="1">
+      <ComponentRef Id="Application" />
+    </Feature>
+  </Package>
+</Wix>
