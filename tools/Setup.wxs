@@ -17,6 +17,8 @@
             <File Id="LightUninstallExe" Source="$(AppExe)" />
             <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="轻卸"
                       Target="[#LightUninstallExe]" WorkingDirectory="INSTALLFOLDER" Icon="LightUninstall.ico" />
+            <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="轻卸"
+                      Target="[#LightUninstallExe]" WorkingDirectory="INSTALLFOLDER" Icon="LightUninstall.ico" />
             <RegistryValue Root="HKCU" Key="Software\yyckn\LightUninstall" Name="InstallPath"
                            Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
             <RemoveFolder Id="RemoveAppDirectory" On="uninstall" />
@@ -25,6 +27,7 @@
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="DesktopFolder" />
+    <StandardDirectory Id="ProgramMenuFolder" />
     <Feature Id="Main" Title="轻卸" Level="1">
       <ComponentRef Id="Application" />
     </Feature>

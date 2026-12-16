@@ -99,13 +99,19 @@ try {
             dotnet tool run wix -- msi decompile $msi -x "$stage\verify" -o "$stage\verify.wxs"
             if ($LASTEXITCODE) { throw 'MSI extraction failed.' }
             $msiMetadata = ([xml](Get-Content -Raw -Encoding UTF8 "$stage\verify.wxs")).Wix.Package
-            $link = $msiMetadata.SelectSingleNode("//*[local-name()='Shortcut' and @Directory='DesktopFolder']")
+            foreach ($directory in 'DesktopFolder','ProgramMenuFolder') {
+                $link = $msiMetadata.SelectSingleNode("//*[local-name()='Shortcut' and @Directory='$directory']")
+                if ($link.Target -ne '[#LightUninstallExe]' -or $link.Icon -ne 'LightUninstall.ico' -or
+                    $link.WorkingDirectory -ne 'INSTALLFOLDER' -or $link.Name -ne $msiMetadata.Name) {
+                    throw "Missing or invalid MSI shortcut in $directory."
+                }
+            }
             $basicUI = $msiMetadata.SelectSingleNode("//*[local-name()='Property' and @Id='LIMITUI' and @Value='1']")
             if ($msiMetadata.Version -ne $version -or $msiMetadata.Scope -ne 'perUser' -or
-                -not $basicUI -or $link.Target -ne '[#LightUninstallExe]' -or $link.Icon -ne 'LightUninstall.ico' -or
+                -not $basicUI -or
                 (Get-FileHash "$stage\verify\File\LightUninstallExe").Hash -ne (Get-FileHash $app).Hash -or
                 (Get-FileHash "$stage\verify\Icon\LightUninstall.ico").Hash -ne (Get-FileHash 'src\LightUninstall.ico').Hash) {
-                throw 'MSI version, scope, desktop shortcut, icon or payload mismatch.'
+                throw 'MSI version, scope, icon or payload mismatch.'
             }
             $binaries['Setup'] = $msi
         }

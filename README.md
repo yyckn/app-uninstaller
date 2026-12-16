@@ -13,7 +13,7 @@
 
 | 版本 | 文件 | 使用方式 |
 | --- | --- | --- |
-| **Setup 安装版** | `LightUninstall-1.3.0-Setup-win-x64.msi` | 约 0.99 MB。双击即可安装，无需选择目录或组件，完成后从桌面“轻卸”快捷方式打开 |
+| **Setup 安装版** | `LightUninstall-1.3.0-Setup-win-x64.msi` | 约 0.99 MB。双击即可安装，无需选择目录或组件，完成后从桌面或开始菜单的“所有应用”中打开轻卸 |
 | **Portable 便携版** | `LightUninstall-1.3.0-Portable-win-x64.exe` | 约 2.91 MB。双击直接运行，无需安装，不创建快捷方式 |
 
 安装版默认安装到当前用户的 `%LOCALAPPDATA%\Programs\LightUninstall`，可从 Windows 设置的应用列表卸载。两个版本共用当前用户的设置和历史记录，卸载安装版会移除程序及其快捷方式，保留历史记录和隔离信息。
