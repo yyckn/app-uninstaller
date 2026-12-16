@@ -40,7 +40,7 @@ internal sealed partial class ScanProfile
             foreach (var name in software.GetSubKeyNames())
             {
                 token.ThrowIfCancellationRequested();
-                if (Usable(name) && Related(name)) Note(software.Name + "\\" + name, "名称相近的配置");
+                if (Usable(name) && Related(name)) Note(software.Name + "\\" + name, "仅名称相近，无法确认配置归属");
             }
             using var classes = software.OpenSubKey("Classes");
             if (classes == null) return;
@@ -53,7 +53,7 @@ internal sealed partial class ScanProfile
                 {
                     token.ThrowIfCancellationRequested();
                     using var command = shell.OpenSubKey(name + @"\command");
-                    if (Related(name) || PointsToApp(command?.GetValue("") as string)) Note(shell.Name + "\\" + name, "右键菜单");
+                    if (Related(name) || PointsToApp(command?.GetValue("") as string)) Note(shell.Name + "\\" + name, "右键菜单可能包含其他应用的操作");
                 }
             }
             foreach (var name in classes.GetSubKeyNames())
@@ -63,7 +63,7 @@ internal sealed partial class ScanProfile
                 using var protocol = classes.OpenSubKey(name);
                 if (protocol?.GetValue("URL Protocol") == null) continue;
                 using var command = protocol.OpenSubKey(@"shell\open\command");
-                if (PointsToApp(command?.GetValue("") as string)) Note(protocol.Name, "应用协议");
+                if (PointsToApp(command?.GetValue("") as string)) Note(protocol.Name, "协议可能由其他应用调用");
             }
         });
         foreach (var (hive, key) in new[] { (Registry.CurrentUser, "Environment"),
@@ -75,7 +75,7 @@ internal sealed partial class ScanProfile
                     foreach (var name in env.GetValueNames())
                     {
                         token.ThrowIfCancellationRequested();
-                        if (PointsToApp(env.GetValue(name) as string)) Note(env.Name + "  →  " + name, "环境变量包含应用路径");
+                        if (PointsToApp(env.GetValue(name) as string)) Note(env.Name + "  →  " + name, "环境变量可能还包含其他程序的路径");
                     }
             });
         using var usage = Registry.CurrentUser.OpenSubKey(@"Software\" + RegistryResidue.Current + @"Explorer\FeatureUsage");
@@ -88,7 +88,7 @@ internal sealed partial class ScanProfile
             foreach (var value in key.GetValueNames())
             {
                 token.ThrowIfCancellationRequested();
-                if (Related(value) || PointsToApp(value)) Note(key.Name + "  →  " + value, "应用使用记录");
+                if (Related(value) || PointsToApp(value)) Note(key.Name + "  →  " + value, "Windows 使用记录，不能据此判断程序仍有残留");
             }
         }
     }
@@ -104,7 +104,7 @@ internal sealed partial class ScanProfile
             {
                 using var service = services.OpenSubKey(name);
                 if (PointsToApp(service?.GetValue("ImagePath") as string) || Related(name))
-                    Note(services.Name + "\\" + name, "服务或驱动登记");
+                    Note(services.Name + "\\" + name, "服务或驱动可能仍被系统使用");
             });
         }
     }
@@ -121,7 +121,7 @@ internal sealed partial class ScanProfile
                 Try(() =>
                 {
                     if (Related(task.Name) || task.Definition.Actions.OfType<ExecAction>().Any(a => PointsToApp(a.Path)))
-                        Note(task.Path, "计划任务");
+                        Note(task.Path, "计划任务可能包含其他操作，无法确认独占归属");
                 });
             }
             foreach (TaskFolder sub in folder.SubFolders)
@@ -160,10 +160,11 @@ internal sealed partial class ScanProfile
                     if (key is not RegistryValueJunk && Recovery.IsSpecific(key.RegKeyName) &&
                         string.Equals(key.RegKeyParentPath, @"HKEY_CURRENT_USER\Software", StringComparison.OrdinalIgnoreCase))
                         Add(new(app.Name, key.RegKeyName, "BCU 配置项匹配，需核实归属", true));
-                    else Note(key.GetDisplayName(), detector switch
+                    else Note(key is RegistryValueJunk value ? value.FullRegKeyPath + "  →  " + value.ValueName : key.GetDisplayName(), detector switch
                     {
-                        ComScanner => "COM 组件", FirewallRuleScanner => "防火墙规则",
-                        UserAssistScanner => "使用历史", AppCompatFlagScanner => "兼容性设置", _ => "BCU 关联配置"
+                        ComScanner => "COM 组件可能被其他应用调用", FirewallRuleScanner => "防火墙规则可能影响其他程序联网",
+                        UserAssistScanner => "Windows 使用历史，无法确认应用归属",
+                        AppCompatFlagScanner => "兼容性记录未核实到原程序路径", _ => "关联配置缺少独占归属证据"
                     });
                 }
             });

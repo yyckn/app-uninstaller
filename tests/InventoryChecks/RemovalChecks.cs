@@ -35,13 +35,13 @@ internal static class RemovalChecks
         var note = ResidualNode.Build(app.Name, [new(app.Name, "shared", "线索", ReadOnly: true)], default, out _);
         page.Report.Text = "扫描完成\n";
         page.ShowReview([(app, note)], 0);
-        if (page.Title != "残留线索" || page.Run.Visibility != Visibility.Collapsed ||
+        if (page.Title != "未发现可安全清理的残留" || !note.Children.Single().Expanded || page.Run.Visibility != Visibility.Collapsed ||
             page.DisposalOptions.Visibility != Visibility.Collapsed ||
-            page.Run.IsEnabled || (string)page.Cancel.Content != "完成" || !page.Prompt.Text.Contains("仅供查看"))
+            page.Run.IsEnabled || (string)page.Cancel.Content != "完成" || !page.Prompt.Text.Contains("保留原因"))
             throw new InvalidOperationException("Read-only matches must not offer cleanup");
         Click(page.ViewReport);
         Click(page.ViewReport);
-        if (page.Run.Visibility != Visibility.Collapsed || page.Title != "残留线索" ||
+        if (page.Run.Visibility != Visibility.Collapsed || page.Title != "未发现可安全清理的残留" ||
             page.DisposalOptions.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("Read-only review became actionable");
         Click(page.Cancel);

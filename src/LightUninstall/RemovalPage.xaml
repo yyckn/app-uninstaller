@@ -68,6 +68,15 @@
                     <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
                       <Setter Property="IsEnabled" Value="{Binding CanSelect}"/>
                       <Style.Triggers>
+                        <DataTrigger Binding="{Binding CanSelect}" Value="False">
+                          <Setter Property="Template">
+                            <Setter.Value>
+                              <ControlTemplate TargetType="CheckBox">
+                                <ContentPresenter VerticalAlignment="Center" Margin="0,2"/>
+                              </ControlTemplate>
+                            </Setter.Value>
+                          </Setter>
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=TreeView}}" Value="False">
                           <Setter Property="IsEnabled" Value="False"/>
                         </DataTrigger>

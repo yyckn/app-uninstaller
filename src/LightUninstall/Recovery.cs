@@ -14,7 +14,7 @@ internal sealed record Candidate(string App, string Path, string Reason, bool Re
     public string Display => Registry ? @"HKEY_CURRENT_USER\Software\" + Path +
         (ValueName == null ? "" : "  →  " + ValueName) : Path;
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Group => ReadOnly ? "仅供查看" : Category ?? (Registry ? "注册表" : SingleFile ? "快捷方式" : "文件和文件夹");
+    public string Group => ReadOnly ? "已保护的相关记录" : Category ?? (Registry ? "注册表" : SingleFile ? "快捷方式" : "文件和文件夹");
 }
 
 // Persist only the fields needed for a later scan. Never replay a historical command.

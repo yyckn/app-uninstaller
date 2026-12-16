@@ -132,7 +132,7 @@ internal sealed partial class ScanProfile
     }
 
     private void Add(Candidate hit) => hits.TryAdd(hit.Display, hit);
-    private void Note(string path, string reason) => Add(new(app.Name, path, reason + "，仅供查看", ReadOnly: true));
+    private void Note(string path, string reason) => Add(new(app.Name, path, reason, ReadOnly: true));
 
     private void Stage(string message)
     {

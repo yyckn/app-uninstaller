@@ -121,6 +121,7 @@ if (args.Contains("--integration"))
     var keyPath = testBranch + name;
     var location = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), name);
     var settingsKey = @"Software\" + name;
+    var settings32 = @"Software\" + RegistryResidue.User32 + name;
     var backup = "LightUninstall-Backup-" + Guid.NewGuid().ToString("N");
     var nested = Path.Combine(location, "nested");
     var keep = Path.Combine(nested, "keep.txt");
@@ -132,6 +133,7 @@ if (args.Contains("--integration"))
     var updater = location + "Updater";
     var similar = location + "OtherProduct";
     var fakeExe = Path.Combine(location, name + ".exe");
+    var otherExe = Path.Combine(similar, name + ".exe");
     var association = name + "HTM." + id;
     var siblingValue = association + ".test";
     using var notifications = Registry.CurrentUser.CreateSubKey(@"Software\" + RegistryResidue.Association);
@@ -190,7 +192,27 @@ if (args.Contains("--integration"))
         File.Delete(fakeExe);
         notifications.SetValue(association, 1, RegistryValueKind.DWord);
         notifications.SetValue(siblingValue, 5, RegistryValueKind.DWord);
+        using (var config = Registry.CurrentUser.CreateSubKey(settings32)) config.SetValue("Marker", id);
+        using (var layers = Registry.CurrentUser.CreateSubKey(@"Software\" + RegistryResidue.Layers))
+        {
+            layers.SetValue(fakeExe, "~ HIGHDPIAWARE");
+            layers.SetValue(otherExe, "~ WIN8RTM");
+        }
         var standard = Recovery.Scan(localized, false, deep: false).Items;
+        var compat = standard.Single(c => c.Path == RegistryResidue.Layers && c.ValueName == fakeExe && !c.ReadOnly);
+        Check(!standard.Any(c => c.ValueName == otherExe && !c.ReadOnly), "Sibling compatibility value must stay protected");
+        Recovery.Rename(compat, backup, false);
+        using (var layers = Registry.CurrentUser.OpenSubKey(@"Software\" + RegistryResidue.Layers))
+            Check(layers?.GetValue(fakeExe) == null && layers?.GetValue(otherExe) as string == "~ WIN8RTM", "Isolate one compatibility value");
+        Recovery.Rename(compat, backup, true);
+        using (var layers = Registry.CurrentUser.OpenSubKey(@"Software\" + RegistryResidue.Layers))
+            Check(layers?.GetValue(fakeExe) as string == "~ HIGHDPIAWARE", "Restore compatibility value");
+        var user32 = standard.Single(c => c.Path == RegistryResidue.User32 + name && !c.ReadOnly);
+        Recovery.Rename(user32, backup, false);
+        Check(Recovery.Exists(user32, backup), "32-bit user configuration quarantine");
+        Recovery.Rename(user32, backup, true);
+        using (var config = Registry.CurrentUser.OpenSubKey(settings32))
+            Check(config?.GetValue("Marker") as string == id, "32-bit user configuration restore");
         Check(standard.Any(c => c.Path == location && !c.ReadOnly) &&
             standard.Any(c => c.Path == updater && !c.ReadOnly) && standard.All(c => c.Path != similar),
             "Localized application name, installer alias, updater, no arbitrary prefix matches");
@@ -335,6 +357,13 @@ if (args.Contains("--integration"))
     {
         Registry.CurrentUser.DeleteSubKey(keyPath, false);
         Registry.CurrentUser.DeleteSubKey(settingsKey, false);
+        Registry.CurrentUser.DeleteSubKey(settings32, false);
+        Registry.CurrentUser.DeleteSubKey(@"Software\" + RegistryResidue.User32 + backup, false);
+        using (var layers = Registry.CurrentUser.OpenSubKey(@"Software\" + RegistryResidue.Layers, true))
+        {
+            layers?.DeleteValue(fakeExe, false);
+            layers?.DeleteValue(otherExe, false);
+        }
         Registry.CurrentUser.DeleteSubKey(@"Software\" + backup, false);
         notifications.DeleteValue(association, false);
         notifications.DeleteValue(siblingValue, false);

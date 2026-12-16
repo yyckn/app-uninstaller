@@ -26,7 +26,7 @@ internal sealed class ResidualNode : INotifyPropertyChanged
     public IReadOnlyList<ResidualNode> Children => children;
     public bool CanSelect { get; private set; } = true;
     private int selectableChildren;
-    public bool Expanded => Kind == ResidualKind.Application || Kind == ResidualKind.Category && CanSelect ||
+    public bool Expanded => Kind == ResidualKind.Application || Kind == ResidualKind.Category && (CanSelect || parent?.CanSelect == false) ||
         (candidate != null && children.Count <= 12);
     public string Icon => Kind switch
     {

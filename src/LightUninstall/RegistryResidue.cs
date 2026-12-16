@@ -14,9 +14,12 @@ internal static class RegistryResidue
     internal const string Association = Current + "ApplicationAssociationToasts";
     internal const string Run = Current + "Run";
     internal const string RunOnce = Current + "RunOnce";
+    internal const string User32 = @"WOW6432Node\";
+    internal const string Layers = @"Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
     private const string Software = @"Software\";
     private static bool ValueAllowed(Candidate c) => c.ValueName is { Length: > 0 } && c.Fingerprint != null &&
-        c.Path is Run or RunOnce or Association;
+        (c.Path is Run or RunOnce or Association ||
+         c.Path == Layers && SteamCatalog.Local(c.ValueName) && c.ValueName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
 
     internal static string? Stamp(RegistryKey key, string name)
     {
@@ -34,6 +37,8 @@ internal static class RegistryResidue
     private static (string Parent, string Leaf) Address(Candidate item)
     {
         if (Recovery.IsSpecific(item.Path)) return ("Software", item.Path);
+        if (item.Path.StartsWith(User32, StringComparison.Ordinal) && Recovery.IsSpecific(item.Path[User32.Length..]))
+            return (Software + User32.TrimEnd('\\'), item.Path[User32.Length..]);
         if (item.Path.StartsWith(AppPaths, StringComparison.Ordinal) && item.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             && Recovery.IsSpecific(item.Path[AppPaths.Length..]) && item.Fingerprint != null)
             return (Software + AppPaths.TrimEnd('\\'), item.Path[AppPaths.Length..]);

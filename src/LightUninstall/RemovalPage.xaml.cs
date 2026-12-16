@@ -86,7 +86,7 @@ public partial class RemovalPage : UserControl
         apps = item.Source == null ? [] : [item.Source.ForReview(item.App)];
         Title = "补扫残留";
         Prompt.Text = item.Source == null
-            ? "旧记录只保存了应用名称。将核对同名安装登记，并列出可能相关的目录和设置项，仅供查看。"
+            ? "旧记录只保存了应用名称，无法确认文件归属。本次仅查找同名目录和设置，不会删除内容。"
             : "将重新核验安装登记，确认已移除后扫描残留。此操作不会再次启动卸载程序。";
         Targets.Visibility = Visibility.Collapsed;
         Results.Visibility = Visibility.Visible;
@@ -180,7 +180,7 @@ public partial class RemovalPage : UserControl
             var tree = await Task.Run(() => ResidualNode.Build(app.Name,
                 Recovery.Scan(app, false, preview: true, token: stop.Token, progress: progress).Items, stop.Token, out _), stop.Token);
             if (tree.Children.Count == 0 || stop.IsCancellationRequested) return;
-            Prompt.Text = "安装登记仍在，以下项目仅供查看。确认卸载完成后将自动重新扫描。";
+            Prompt.Text = "Windows 仍保留安装登记，卸载可能还在进行。确认登记移除后会自动重新扫描，再供你选择。";
             Candidates.Tag = false;
             Candidates.ItemsSource = new[] { tree };
             Candidates.Visibility = Visibility.Visible;
@@ -201,10 +201,11 @@ public partial class RemovalPage : UserControl
         int actionable = trees.Sum(t => t.Tree.Children.Where(c => c.CanSelect).Sum(c => c.Children.Count));
         int notes = trees.Sum(t => t.Tree.Children.Where(c => !c.CanSelect).Sum(c => c.Children.Count));
         canClean = actionable > 0;
-        Title = canClean ? "清理卸载残留" : "残留线索";
+        Title = canClean ? "清理卸载残留" : "未发现可安全清理的残留";
         Prompt.Text = Summary + (canClean
-            ? $"发现 {actionable} 个可选项目，{notes} 条只读线索。请核对个人设置、存档及共享文件。"
-            : $"发现 {notes} 条只读线索，无法确认归属或涉及共享配置，仅供查看。");
+            ? $"可清理 {actionable} 项，请核对个人设置和存档。" +
+                (notes > 0 ? $"另有 {notes} 条相关记录已保护，展开可查看原因。" : "")
+            : $"发现 {notes} 条相关记录，可能涉及其他应用或系统设置。下方列出了保留原因，可直接点击“完成”。");
         Candidates.Tag = true;
         Candidates.ItemsSource = reviews.Select(x => x.Tree).ToList();
         Candidates.Visibility = Visibility.Visible;
@@ -377,7 +378,7 @@ public partial class RemovalPage : UserControl
                     Busy = false;
                     Title = "残留预览";
                     Prompt.Text = Summary + result.Message;
-                    Message.Text = "未确认卸载完成，以下项目仅供查看。";
+                    Message.Text = "还无法确认卸载完成，暂不清理。请稍后在“历史记录”中选择“补扫残留”。";
                     Progress.Visibility = Run.Visibility = Visibility.Collapsed;
                     ViewReport.Visibility = Visibility.Visible;
                     Cancel.Content = "返回列表";
@@ -413,7 +414,7 @@ public partial class RemovalPage : UserControl
                     else if (tree.Children.Count > 0)
                     {
                         scanned.Add((app, tree));
-                        Report.Text += tree.CanSelect ? "已找到可复核的残留。\n" : "仅发现只读线索。\n";
+                        Report.Text += tree.CanSelect ? "已找到可复核的残留。\n" : "仅发现受保护的相关记录，无可安全清理的项目。\n";
                     }
                     else Report.Text += "未发现符合条件的残留。\n";
                 }
