@@ -18,9 +18,10 @@ internal sealed record InstalledApp(
     internal string[] ExecutableNames { get; init; } = [];
     internal string ModifyCommand { get; init; } = "";
     public string Size => FormatSize(Kilobytes);
-    internal bool EstimatedDate { get; init; }
-    public string Date => Installed == default ? "—" : (EstimatedDate ? "≈" : "") + Installed.ToString("yyyy'/'MM'/'dd");
-    public string DateHint => EstimatedDate ? "根据目录创建或安装登记更新时间估算，可能与实际安装日期不同" : Date;
+    internal bool WindowsDate { get; init; }
+    public string Date => Installed == default ? "—" : Installed.ToString("yyyy'/'MM'/'dd");
+    public string DateHint => Installed == default ? "没有可核实的安装日期" :
+        WindowsDate ? "Windows「程序和功能」报告的安装日期，可能随更新而改变" : Date;
     public string CompactInfo => $"{Field(Version)} | {Date} | {Field(Publisher)}";
     private static string Field(string value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
     private static readonly string[] Palette = ["#126BC0","#7C55BA","#00857F","#B25432","#4C62A6","#257E4F","#B94371"];
@@ -67,7 +68,10 @@ internal static class Inventory
 {
     // Use BCU's fast registry factory directly. The full factory also scans disks,
     // indexes MSI components and inspects startup tasks, none needed for this view.
-    public static List<InstalledApp> Desktop()
+    public static List<InstalledApp> Desktop() => ReadDesktop(false);
+    public static List<InstalledApp> DesktopForDisplay() => ReadDesktop(true);
+
+    private static List<InstalledApp> ReadDesktop(bool display)
     {
         var products = MsiTools.MsiEnumProducts().ToHashSet();
         var factory = new RegistryFactory(products);
@@ -116,6 +120,7 @@ internal static class Inventory
                 entry.DisplayIcon ?? "", IsComponent: hidden, SteamId: steamId, Command: command,
                 QuietCommand: entry.QuietUninstallString ?? "", ProductCode: product) { ModifyCommand = modify }, () => entry.OpenRegKey(false)));
         }
+        if (display) WindowsPrograms.FillDates(result);
         return SteamCatalog.Merge(result, SteamCatalog.Read());
     }
 

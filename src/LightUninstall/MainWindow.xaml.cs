@@ -189,7 +189,7 @@ public partial class MainWindow : Window
                 return null;
             }
         }
-        var results = await Task.WhenAll(Load("桌面应用", Inventory.Desktop), Load("商店应用", Inventory.Packaged));
+        var results = await Task.WhenAll(Load("桌面应用", Inventory.DesktopForDisplay), Load("商店应用", Inventory.Packaged));
         loading = false;
         Refresh.IsEnabled = true;
         Notice.Text = string.Join(Environment.NewLine, issues);

@@ -91,6 +91,14 @@ Check(InstallDates.Parse("2024-2-29") == new DateTime(2024, 2, 29) &&
     InstallDates.Parse("20230229") == default && InstallDates.Parse("20990101") == default, "Fallback installation dates");
 var sample = new InstalledApp("Example", "Publisher", "1", 500 * 1024, today.AddDays(-29),
     "", "sample", "", "", "");
+var dateRows = new List<InstalledApp> { sample with { Installed = default } };
+var systemRow = new WindowsPrograms.Row(sample.Name, sample.Publisher, sample.Version, today);
+WindowsPrograms.Merge(dateRows, [systemRow, systemRow]);
+Check(dateRows[0].Installed == default, "Ignore ambiguous Windows records");
+WindowsPrograms.Merge(dateRows, [systemRow with { Version = "2" }]);
+Check(dateRows[0].Installed == default, "Reject a different product version");
+WindowsPrograms.Merge(dateRows, [systemRow]);
+Check(dateRows[0].WindowsDate && dateRows[0].Installed == today, "Read Windows installation date");
 Check(sample.Matches("PUBL") && sample.Matches("ample") && !sample.Matches("test"), "Search");
 Check((sample with { Version = "1.0.0", Installed = new(2026, 11, 11), Publisher = "XX公司" }).CompactInfo ==
       "1.0.0 | 2026/11/11 | XX公司" && (sample with { Version = "", Installed = default, Publisher = "—" }).CompactInfo ==
@@ -171,7 +179,7 @@ if (args.Contains("--integration"))
         using (var config = Registry.CurrentUser.CreateSubKey(settingsKey)) config.SetValue("Marker", id);
         var entry = Inventory.Desktop().Single(a => a.Name == name && a.Identity.Equals(@"HKEY_CURRENT_USER\" + keyPath, StringComparison.OrdinalIgnoreCase));
         Check(entry.CanUninstall && entry.SupportsQuiet, "Fixture classified");
-        Check(entry.EstimatedDate && entry.Date.StartsWith("≈"), "Missing registration date uses a marked estimate");
+        Check(entry.Installed == default && entry.Date == "—", "No date from directory or registry timestamps");
         var changed = await Removal.Execute(entry with { Version = "changed" }, true, default);
         Check(!changed.Verified && Removal.StillRegistered(entry.Identity), "Changed registration blocked");
         var cancel = await Removal.Execute(entry, false, default);
@@ -412,7 +420,7 @@ for (int run = 1; run <= 3; run++)
 {
     var watch = Stopwatch.StartNew();
     long desktopMs = 0, packagedMs = 0;
-    var desktop = Task.Run(() => { var list = Inventory.Desktop(); desktopMs = watch.ElapsedMilliseconds; return list; });
+    var desktop = Task.Run(() => { var list = Inventory.DesktopForDisplay(); desktopMs = watch.ElapsedMilliseconds; return list; });
     var packaged = Task.Run(() => { var list = Inventory.Packaged(); packagedMs = watch.ElapsedMilliseconds; return list; });
     await Task.WhenAll(desktop, packaged);
     watch.Stop();
@@ -425,7 +433,7 @@ for (int run = 1; run <= 3; run++)
         var visible = items.Where(a => a.In(Section.All)).ToArray();
         var icons = await Task.WhenAll(visible.Select(Icons.LoadAsync));
         Console.WriteLine($"Icons {icons.Count(i => i != null)}/{visible.Length}, maintenance {visible.Count(a => Removal.ChangeCommand(a) != null)}");
-        Console.WriteLine($"Dates: {visible.Count(a => a.Installed != default)} of {visible.Length}, estimated {visible.Count(a => a.EstimatedDate)}");
+        Console.WriteLine($"Dates: {visible.Count(a => a.Installed != default)} of {visible.Length}, Windows Shell {visible.Count(a => a.WindowsDate)}");
         foreach (var item in visible.Where(a => a.Name == "iTunes" && a.ProductCode != Guid.Empty))
             Console.WriteLine($"iTunes: quiet verb={Removal.DesktopCommand(item, true).Verb}, modify={Removal.ChangeCommand(item)?.Arguments}, icon={await Icons.LoadAsync(item) != null}");
     }

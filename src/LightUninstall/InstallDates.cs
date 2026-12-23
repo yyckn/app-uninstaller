@@ -1,18 +1,13 @@
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
+using Klocman.IO;
+using Klocman.Native;
 using Microsoft.Win32;
-using Microsoft.Win32.SafeHandles;
 
 namespace LightUninstall;
 
 internal static class InstallDates
 {
-    [DllImport("advapi32.dll", EntryPoint = "RegQueryInfoKeyW")]
-    private static extern int Query(SafeRegistryHandle key, IntPtr buffer, IntPtr length, IntPtr reserved,
-        IntPtr keys, IntPtr maxKey, IntPtr maxClass, IntPtr values, IntPtr maxName, IntPtr maxData,
-        IntPtr security, out long written);
-
     private static bool Valid(DateTime date) => date.Year >= 1990 && date.Date <= DateTime.Today;
 
     internal static DateTime Parse(string? value)
@@ -33,7 +28,6 @@ internal static class InstallDates
     internal static InstalledApp Resolve(InstalledApp app, Func<RegistryKey?>? registration = null)
     {
         if (Valid(app.Installed)) return app;
-        DateTime estimate = default;
         try
         {
             using var key = registration?.Invoke();
@@ -41,21 +35,11 @@ internal static class InstallDates
             {
                 var date = Parse(key.GetValue("InstallDate")?.ToString());
                 if (date != default) return app with { Installed = date };
-                if (Query(key.Handle, default, default, default, default, default, default, default, default,
-                    default, default, out var stamp) == 0) estimate = DateTime.FromFileTime(stamp);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException) { }
-        try
-        {
-            if (SteamCatalog.Local(app.Location) && Directory.Exists(app.Location) &&
-                Recovery.IsSpecific(Path.GetFileName(LocalFiles.TrimDirectory(app.Location))))
-            {
-                var created = Directory.GetCreationTime(app.Location);
-                if (Valid(created)) estimate = created;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException) { }
-        return app with { Installed = Valid(estimate) ? estimate.Date : default, EstimatedDate = Valid(estimate) };
+        var msiDate = app.ProductCode == Guid.Empty ? default :
+            Parse(MsiTools.MsiGetProductInfo(app.ProductCode, MsiWrapper.INSTALLPROPERTY.INSTALLDATE));
+        return app with { Installed = msiDate };
     }
 }
