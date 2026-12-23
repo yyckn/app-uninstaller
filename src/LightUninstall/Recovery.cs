@@ -6,7 +6,7 @@ namespace LightUninstall;
 
 internal sealed record Candidate(string App, string Path, string Reason, bool Registry = false,
     string? ValueName = null, string? Fingerprint = null, bool ReadOnly = false, bool SingleFile = false,
-    string? Category = null)
+    string? Category = null, bool Recommended = false)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Selected { get; set; }
@@ -14,7 +14,7 @@ internal sealed record Candidate(string App, string Path, string Reason, bool Re
     public string Display => Registry ? @"HKEY_CURRENT_USER\Software\" + Path +
         (ValueName == null ? "" : "  →  " + ValueName) : Path;
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Group => ReadOnly ? "已保护的相关记录" : Category ?? (Registry ? "注册表" : SingleFile ? "快捷方式" : "文件和文件夹");
+    public string Group => ReadOnly ? "系统与共享记录" : Recommended ? "建议清理" : "需确认 · 可能影响设置或其他应用";
 }
 
 // Persist only the fields needed for a later scan. Never replay a historical command.
@@ -141,7 +141,7 @@ internal static class Recovery
         return matches.ToList();
     }
 
-    internal static ScanResult Scan(InstalledApp app, bool force, bool deep = true, bool preview = false,
+    internal static ScanResult Scan(InstalledApp app, bool force, bool deep = true,
         CancellationToken token = default, IProgress<string>? progress = null)
     {
         token.ThrowIfCancellationRequested();
@@ -156,11 +156,8 @@ internal static class Recovery
             current.Location != app.Location || current.Command != app.Command || current.Version != app.Version ||
             current.Publisher != app.Publisher || current.QuietCommand != app.QuietCommand))
             return new([], "应用登记已变化，请刷新列表后重新核对。");
-        if (!force && !preview && (current != null || Removal.StillRegistered(app.Identity)))
+        if (!force && (current != null || Removal.StillRegistered(app.Identity)))
             return new([], "仍检测到安装登记，请先确认卸载已完成。");
-        if (preview && current != null && (current.Name != app.Name || current.Location != app.Location ||
-            current.IsComponent || current.Publisher != app.Publisher))
-            return new([], "应用登记已变化，无法预览残留。");
         var others = all.Where(x => !x.Identity.Equals(app.Identity, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (others.Any(x => x.Name.Equals(app.Name, StringComparison.OrdinalIgnoreCase)))
             return new([], "仍有同名应用，无法确认残留归属。");

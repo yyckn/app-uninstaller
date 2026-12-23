@@ -18,7 +18,9 @@ internal sealed record InstalledApp(
     internal string[] ExecutableNames { get; init; } = [];
     internal string ModifyCommand { get; init; } = "";
     public string Size => FormatSize(Kilobytes);
-    public string Date => Installed == default ? "—" : Installed.ToString("yyyy'/'MM'/'dd");
+    internal bool EstimatedDate { get; init; }
+    public string Date => Installed == default ? "—" : (EstimatedDate ? "≈" : "") + Installed.ToString("yyyy'/'MM'/'dd");
+    public string DateHint => EstimatedDate ? "根据目录创建或安装登记更新时间估算，可能与实际安装日期不同" : Date;
     public string CompactInfo => $"{Field(Version)} | {Date} | {Field(Publisher)}";
     private static string Field(string value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
     private static readonly string[] Palette = ["#126BC0","#7C55BA","#00857F","#B25432","#4C62A6","#257E4F","#B94371"];
@@ -106,13 +108,13 @@ internal static class Inventory
                 if (registration?.GetValue("NoModify")?.ToString() != "1")
                     modify = (registration?.GetValue("ModifyPath") as string)?.Trim() ?? "";
             }
-            result.Add(new(name, Text(entry.Publisher), Text(entry.DisplayVersion),
+            result.Add(InstallDates.Resolve(new(name, Text(entry.Publisher), Text(entry.DisplayVersion),
                 Math.Max(0, entry.EstimatedSize.GetKbSize()), entry.InstallDate,
                 Text(entry.InstallLocation), entry.RegistryPath, kind,
                 entry.RegistryPath.StartsWith("HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase)
                     ? "当前用户" : "所有用户",
                 entry.DisplayIcon ?? "", IsComponent: hidden, SteamId: steamId, Command: command,
-                QuietCommand: entry.QuietUninstallString ?? "", ProductCode: product) { ModifyCommand = modify });
+                QuietCommand: entry.QuietUninstallString ?? "", ProductCode: product) { ModifyCommand = modify }, () => entry.OpenRegKey(false)));
         }
         return SteamCatalog.Merge(result, SteamCatalog.Read());
     }

@@ -195,7 +195,7 @@
                             </StackPanel>
                           </DockPanel>
                           <TextBlock Grid.Column="1" Text="{Binding Version}" Style="{StaticResource Column}" ToolTip="{Binding Version}"/>
-                          <TextBlock Grid.Column="2" Text="{Binding Date}" Style="{StaticResource Column}"/>
+                          <TextBlock Grid.Column="2" Text="{Binding Date}" ToolTip="{Binding DateHint}" Style="{StaticResource Column}"/>
                           <TextBlock Grid.Column="3" Text="{Binding Size}" Style="{StaticResource Column}" HorizontalAlignment="Right" Margin="0,0,6,0"/>
                           <TextBlock Grid.Column="4" Text="&#xE76C;" Visibility="{DynamicResource RowChevron}" Style="{StaticResource Symbol}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="12" HorizontalAlignment="Center"/>
                         </Grid>

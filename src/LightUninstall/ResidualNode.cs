@@ -23,6 +23,7 @@ internal sealed class ResidualNode : INotifyPropertyChanged
     public string Display { get; }
     public string Label { get; private set; }
     public string Reason => candidate?.Reason ?? "";
+    internal bool NeedsReview => candidate != null ? !candidate.Recommended && !candidate.ReadOnly : parent?.NeedsReview == true;
     public IReadOnlyList<ResidualNode> Children => children;
     public bool CanSelect { get; private set; } = true;
     private int selectableChildren;
@@ -112,7 +113,7 @@ internal sealed class ResidualNode : INotifyPropertyChanged
         seen ??= new(StringComparer.OrdinalIgnoreCase);
         var group = new ResidualNode(app);
         int remaining = 100_000, omitted = 0;
-        foreach (var section in matches.GroupBy(m => m.Group).OrderBy(g => g.First().ReadOnly))
+        foreach (var section in matches.GroupBy(m => m.Group).OrderBy(g => g.First().ReadOnly ? 2 : g.First().Recommended ? 0 : 1))
         {
             var category = new ResidualNode(group, section.Key);
             foreach (var item in section)
@@ -129,6 +130,10 @@ internal sealed class ResidualNode : INotifyPropertyChanged
             if (category.children.Count > 0) group.Append(category);
         }
         group.CanSelect = group.selectableChildren > 0;
+        foreach (var category in group.children)
+            if (category.children[0].candidate?.Recommended == true)
+                foreach (var node in category.children)
+                    if (node.children.Count == 0) node.SelectBranch(true);
         skipped = omitted;
         return group;
 

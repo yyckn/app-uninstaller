@@ -77,9 +77,6 @@
                             </Setter.Value>
                           </Setter>
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=TreeView}}" Value="False">
-                          <Setter Property="IsEnabled" Value="False"/>
-                        </DataTrigger>
                       </Style.Triggers>
                     </Style>
                   </CheckBox.Style>

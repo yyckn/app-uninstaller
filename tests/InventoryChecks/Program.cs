@@ -5,7 +5,11 @@ using Microsoft.Win32;
 
 static void Check(bool value, string message)
 {
-    if (!value) throw new InvalidOperationException(message);
+    if (!value)
+    {
+        Console.Error.WriteLine(message);
+        throw new InvalidOperationException(message);
+    }
 }
 
 const string testBranch = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
@@ -16,6 +20,17 @@ if (args.Length == 3 && args[0] == "--fixture" && Guid.TryParseExact(args[1], "N
         if (entry?.GetValue("Marker") as string != args[1]) throw new InvalidOperationException("Unexpected fixture");
     if (args[2] == "cancel") Environment.ExitCode = 1602;
     else if (args[2] == "nonzero") Environment.ExitCode = 42;
+    else if (args[2] == "worker-launcher")
+    {
+        using var worker = Process.Start(new ProcessStartInfo(TestEnvironment.ProcessPath, $"--fixture {token:N} worker")
+            { UseShellExecute = false, CreateNoWindow = true });
+        Environment.ExitCode = 42;
+    }
+    else if (args[2] == "worker")
+    {
+        Registry.CurrentUser.DeleteSubKey(key);
+        await Task.Delay(3000);
+    }
     else if (args[2] == "hang")
     {
         Registry.CurrentUser.DeleteSubKey(key);
@@ -71,6 +86,9 @@ finally
 }
 
 var today = DateTime.Today;
+Check(InstallDates.Parse("2024-2-29") == new DateTime(2024, 2, 29) &&
+    InstallDates.Parse("2024/02/29") == new DateTime(2024, 2, 29) &&
+    InstallDates.Parse("20230229") == default && InstallDates.Parse("20990101") == default, "Fallback installation dates");
 var sample = new InstalledApp("Example", "Publisher", "1", 500 * 1024, today.AddDays(-29),
     "", "sample", "", "", "");
 Check(sample.Matches("PUBL") && sample.Matches("ample") && !sample.Matches("test"), "Search");
@@ -78,6 +96,8 @@ Check((sample with { Version = "1.0.0", Installed = new(2026, 11, 11), Publisher
       "1.0.0 | 2026/11/11 | XX公司" && (sample with { Version = "", Installed = default, Publisher = "—" }).CompactInfo ==
       "— | — | —", "Compact metadata order and missing values");
 var game = sample with { SteamId = 42, Identity = "steam:42" };
+Check(SteamCatalog.Merge([game with { Installed = default }], [game]).Single().Installed == game.Installed,
+    "Steam merge retains dates when registry has no date");
 Check(game.In(Section.Steam) && !game.In(Section.Desktop), "Steam section");
 Check((game with { SteamTool = true }).In(Section.Desktop), "Steam tools");
 Check(SteamCatalog.ReadId("Steam App 42", null) == 42 && SteamCatalog.ReadId("", "steam://uninstall/123") == 123, "Steam IDs");
@@ -151,6 +171,7 @@ if (args.Contains("--integration"))
         using (var config = Registry.CurrentUser.CreateSubKey(settingsKey)) config.SetValue("Marker", id);
         var entry = Inventory.Desktop().Single(a => a.Name == name && a.Identity.Equals(@"HKEY_CURRENT_USER\" + keyPath, StringComparison.OrdinalIgnoreCase));
         Check(entry.CanUninstall && entry.SupportsQuiet, "Fixture classified");
+        Check(entry.EstimatedDate && entry.Date.StartsWith("≈"), "Missing registration date uses a marked estimate");
         var changed = await Removal.Execute(entry with { Version = "changed" }, true, default);
         Check(!changed.Verified && Removal.StillRegistered(entry.Identity), "Changed registration blocked");
         var cancel = await Removal.Execute(entry, false, default);
@@ -167,14 +188,9 @@ if (args.Contains("--integration"))
         // registration later than the previous six-second verification deadline.
         var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var progress = new Progress<string>(_ => waiting.TrySetResult(true));
-        bool previewed = false;
-        var verification = Removal.Execute(entry, true, default, progress, preview: () =>
-        {
-            previewed = Recovery.Scan(entry, false, preview: true).Items.Any(c => c.Path == location);
-            return Task.CompletedTask;
-        });
+        var verification = Removal.Execute(entry, true, default, progress);
         await waiting.Task.WithTimeout(TimeSpan.FromSeconds(60));
-        Check(previewed && !verification.IsCompleted, "Exit triggers preview before registration disappears");
+        Check(!verification.IsCompleted, "Registration must disappear before scanning");
         await Task.Delay(7000);
         Check(!verification.IsCompleted, "Premature result after successful launcher exit");
         using (var registration = Registry.CurrentUser.OpenSubKey(keyPath))
@@ -240,7 +256,13 @@ if (args.Contains("--integration"))
         Check(stages.First().Contains("安装登记") && stages.Any(s => s.Contains("注册表")) &&
             stages.Any(s => s.Contains("快捷方式")) && stages.Any(s => s.Contains("计划任务")) &&
             stages.Last().Contains("BCU"), "Deep scan phase progress");
-        Check(leftovers.Any(c => c.Path == similar && c.ReadOnly), "Deep fuzzy matches are informational only");
+        var fuzzy = leftovers.Single(c => c.Path == similar);
+        Check(!fuzzy.ReadOnly && !fuzzy.Recommended, "Fuzzy local application folders require manual opt-in");
+        Check(compat.Recommended, "Missing captured executable compatibility setting is low risk");
+        var tiers = ResidualNode.Build(name, [fuzzy, compat], default, out _);
+        Check(tiers.Selected == null && tiers.Selection().Single().Display == compat.Display, "Only recommended defaults checked");
+        tiers.Children.Last().Selected = true;
+        Check(tiers.Selection().Any(n => n.Display == similar && n.NeedsReview), "Review group selectable");
         var directory = leftovers.Single(c => !c.Registry && c.Path == location);
         var setting = leftovers.Single(c => c.Registry && c.Path == name);
         Check(!Recovery.SafeDirectory(location, [sample with { Location = Path.Combine(location, "other") }]), "Shared location");
@@ -256,6 +278,7 @@ if (args.Contains("--integration"))
         Directory.CreateDirectory(empty);
         File.WriteAllText(keep, "preserve");
         File.WriteAllText(remove, "remove");
+        directory = Recovery.Scan(entry, false, deep: false).Items.Single(c => !c.Registry && c.Path == location);
         var childDirectory = directory with { Path = nested };
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tree = ResidualNode.Build(name, [directory, childDirectory], default, out var skipped, seen);
@@ -339,18 +362,23 @@ if (args.Contains("--integration"))
             registration.SetValue("UninstallString", $"\"{TestEnvironment.ProcessPath}\" --fixture {id} nonzero");
         }
         var launcher = Inventory.Desktop().Single(x => x.Name == name);
-        var inconclusive = await Removal.Execute(launcher, false, default, preview: () => Task.CompletedTask);
+        var inconclusive = await Removal.Execute(launcher, false, default);
         Check(inconclusive.Status == RemovalStatus.Unconfirmed && inconclusive.Stop && inconclusive.Recheck &&
             Removal.StillRegistered(entry.Identity), "Nonzero launch with registration retained must stay read-only");
-        var completed = await Removal.Execute(launcher, false, default, preview: () =>
+        using (var registration = Registry.CurrentUser.OpenSubKey(keyPath, true))
+            registration!.SetValue("UninstallString", $"\"{TestEnvironment.ProcessPath}\" --fixture {id} worker-launcher");
+        launcher = Inventory.Desktop().Single(x => x.Name == name);
+        var workerWait = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = Removal.Execute(launcher, false, default, new RemovalChecks.ProgressSink(message =>
         {
-            using (var registration = Registry.CurrentUser.OpenSubKey(keyPath))
-                Check(registration?.GetValue("Marker") as string == id, "Unexpected nonzero fixture");
-            Registry.CurrentUser.DeleteSubKey(keyPath);
-            return Task.CompletedTask;
-        });
+            if (message.Contains("卸载相关进程")) workerWait.TrySetResult(true);
+        }));
+        await workerWait.Task.WithTimeout(TimeSpan.FromSeconds(12));
+        for (int i = 0; i < 50 && Removal.StillRegistered(entry.Identity); i++) await Task.Delay(100);
+        Check(!Removal.StillRegistered(entry.Identity) && !work.IsCompleted, "Wait for live child after registration removal");
+        var completed = await work.WithTimeout(TimeSpan.FromSeconds(12));
         Check(completed.Verified && completed.Message.Contains("42") && !completed.Recheck &&
-            !Removal.StillRegistered(entry.Identity), "Registration removed during nonzero launch preview");
+            !Removal.StillRegistered(entry.Identity), "Worker exited after removing registration");
         Console.WriteLine("Integration passed: alias matching, scan stages, Recycle Bin and permanent deletion, invalid mode, cancellation, changed files, registry recovery, delayed, hung and nonzero launcher fixtures.");
     }
     finally
@@ -370,7 +398,7 @@ if (args.Contains("--integration"))
         File.Delete(fakeExe);
         if (Directory.Exists(updater)) Directory.Delete(updater);
         if (Directory.Exists(similar)) Directory.Delete(similar);
-        foreach (var file in new[] { keep, remove, modified, later }) File.Delete(file);
+        foreach (var file in new[] { keep, remove, modified, later }) if (File.Exists(file)) File.Delete(file);
         if (Directory.Exists(filled)) Directory.Delete(filled);
         if (Directory.Exists(nested)) Directory.Delete(nested);
         if (Directory.Exists(empty)) Directory.Delete(empty);
@@ -397,6 +425,7 @@ for (int run = 1; run <= 3; run++)
         var visible = items.Where(a => a.In(Section.All)).ToArray();
         var icons = await Task.WhenAll(visible.Select(Icons.LoadAsync));
         Console.WriteLine($"Icons {icons.Count(i => i != null)}/{visible.Length}, maintenance {visible.Count(a => Removal.ChangeCommand(a) != null)}");
+        Console.WriteLine($"Dates: {visible.Count(a => a.Installed != default)} of {visible.Length}, estimated {visible.Count(a => a.EstimatedDate)}");
         foreach (var item in visible.Where(a => a.Name == "iTunes" && a.ProductCode != Guid.Empty))
             Console.WriteLine($"iTunes: quiet verb={Removal.DesktopCommand(item, true).Verb}, modify={Removal.ChangeCommand(item)?.Arguments}, icon={await Icons.LoadAsync(item) != null}");
     }

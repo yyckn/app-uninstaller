@@ -77,8 +77,8 @@ internal static class SteamCatalog
                         var dir = Path.Combine(library, "common", leaf);
                         if (!Directory.Exists(dir) || (uint.TryParse(fields.GetValueOrDefault("StateFlags"), out var flags) && (flags & 4) == 0)) continue;
                         long.TryParse(fields.GetValueOrDefault("SizeOnDisk"), out var bytes);
-                        games.Add(new(name, "Steam", "—", Math.Max(bytes / 1024, 0), default, dir,
-                            $"steam:{id}", "Steam 游戏", "Steam 游戏库", "", SteamId: id, Manifest: manifest));
+                        games.Add(InstallDates.Resolve(new(name, "Steam", "—", Math.Max(bytes / 1024, 0), default, dir,
+                            $"steam:{id}", "Steam 游戏", "Steam 游戏库", "", SteamId: id, Manifest: manifest)));
                     }
                     catch (Exception ex) when (IsFileError(ex)) { }
                 }
@@ -98,9 +98,13 @@ internal static class SteamCatalog
         foreach (var game in manifests.DistinctBy(x => x.SteamId))
         {
             if (registered.Remove(game.SteamId, out var row))
-                result.Add(game with { IconPath = row.IconPath, Installed = row.Installed, Version = row.Version,
+            {
+                bool useGameDate = game.Installed != default && (row.Installed == default || row.EstimatedDate);
+                result.Add(game with { IconPath = row.IconPath, Installed = useGameDate ? game.Installed : row.Installed,
+                    EstimatedDate = useGameDate ? game.EstimatedDate : row.EstimatedDate, Version = row.Version,
                     Publisher = row.Publisher == "—" ? "Steam" : row.Publisher,
                     Kilobytes = game.Kilobytes > 0 ? game.Kilobytes : row.Kilobytes, IsComponent = row.IsComponent });
+            }
             else result.Add(game);
         }
         result.AddRange(registered.Values.Where(x => Directory.Exists(x.Location)).Select(x => x with { Kind = "Steam 游戏" }));

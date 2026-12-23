@@ -165,7 +165,7 @@ internal static class Removal
     }
 
     internal static async Task<Outcome> Execute(InstalledApp app, bool quiet, CancellationToken stop,
-        IProgress<string>? progress = null, Action<UninstallerWait?>? waiting = null, Func<Task>? preview = null)
+        IProgress<string>? progress = null, Action<UninstallerWait?>? waiting = null)
     {
         try
         {
@@ -209,39 +209,34 @@ internal static class Removal
 
             var command = DesktopCommand(app, quiet);
             using var process = Process.Start(command);
+            if (process == null) return new("无法跟踪卸载进程，请在卸载完成后从历史记录补扫。", RemovalStatus.Unconfirmed, Stop: true, Recheck: true);
             try
             {
-                bool forced = false;
-                if (process != null)
+                var handle = waiting != null && CanEnd(app, command.FileName)
+                    ? new UninstallerWait(process, command.FileName) : null;
+                try
                 {
-                    var handle = waiting != null && CanEnd(app, command.FileName)
-                        ? new UninstallerWait(process, command.FileName) : null;
-                    try
-                    {
-                        if (handle != null) waiting!(handle);
-                        await process.WaitForExitAsync(stop);
-                    }
-                    finally { if (handle != null) waiting!(null); }
-                    forced = handle?.Forced == true;
-                    if (!forced && process.ExitCode != 0)
-                    {
-                        var code = process.ExitCode;
-                        if (code == 1603 && app.ProductCode != Guid.Empty)
-                            return new(quiet ? "Windows Installer 卸载失败（1603），暂不清理。请取消静默卸载后重试，查看安装程序提示。"
-                                : "Windows Installer 卸载失败（1603），暂不清理。请检查管理员权限和安装程序日志。");
-                        if (code is 1223 or 1602 or 3010 or 1641 || !app.CanReview) return ExitStatus(code);
-                        // A worker can finish while the read-only preview is being collected.
-                        if (preview != null && StillRegistered(app.Identity)) await preview();
-                        stop.ThrowIfCancellationRequested();
-                        if (RegistrationGone(app)) return new($"卸载程序返回 {code}，登记已移除", RemovalStatus.Verified);
-                        return new($"卸载程序返回 {code}，未确认卸载完成。可稍后在历史记录中补扫。",
+                    if (handle != null) waiting!(handle);
+                    if (!await UninstallWorkers.Wait(process, stop, progress, () =>
+                        { if (handle != null) waiting!(null); }))
+                        return new("仍有卸载相关进程运行，已暂停扫描。请在退出后从历史记录补扫。",
                             RemovalStatus.Unconfirmed, Stop: true, Recheck: true);
-                    }
+                }
+                finally { if (handle != null) waiting!(null); }
+                bool forced = handle?.Forced == true;
+                if (!forced && process.ExitCode != 0)
+                {
+                    var code = process.ExitCode;
+                    if (code == 1603 && app.ProductCode != Guid.Empty)
+                        return new(quiet ? "Windows Installer 卸载失败（1603），暂不清理。请取消静默卸载后重试，查看安装程序提示。"
+                            : "Windows Installer 卸载失败（1603），暂不清理。请检查管理员权限和安装程序日志。");
+                    if (code is 1223 or 1602 or 3010 or 1641 || !app.CanReview) return ExitStatus(code);
+                    stop.ThrowIfCancellationRequested();
+                    if (RegistrationGone(app)) return new($"卸载程序返回 {code}，登记已移除", RemovalStatus.Verified);
+                    return new($"卸载程序返回 {code}，未确认卸载完成。可稍后在历史记录中补扫。",
+                        RemovalStatus.Unconfirmed, Stop: true, Recheck: true);
                 }
                 stop.ThrowIfCancellationRequested();
-                // A launcher may hand off to a worker. Show a read-only tree while waiting
-                // for the original registration to disappear, then take a fresh snapshot.
-                if (process != null && preview != null && StillRegistered(app.Identity)) await preview();
                 var outcome = await WaitForRegistrationAsync(app, stop, progress, TimeSpan.FromSeconds(90));
                 return forced ? outcome with { Message = "已强制结束卸载进程。" + outcome.Message } : outcome;
             }

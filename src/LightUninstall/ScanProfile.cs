@@ -132,6 +132,17 @@ internal sealed partial class ScanProfile
     }
 
     private void Add(Candidate hit) => hits.TryAdd(hit.Display, hit);
+
+    private bool OriginalMissingProgram(string target)
+    {
+        if (!SteamCatalog.Local(app.Location) || !SteamCatalog.Local(target)) return false;
+        var root = LocalFiles.TrimDirectory(Path.GetFullPath(app.Location));
+        if (!paths.Contains(root) || !Path.GetFullPath(target).StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) ||
+            !app.ExecutableNames.Contains(Path.GetFileName(target), StringComparer.OrdinalIgnoreCase)) return false;
+        try { _ = File.GetAttributes(target); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return true; }
+        return false;
+    }
     private void Note(string path, string reason) => Add(new(app.Name, path, reason, ReadOnly: true));
 
     private void Stage(string message)
@@ -150,13 +161,19 @@ internal sealed partial class ScanProfile
         if (paths.Contains(original) && Directory.Exists(original) && !hits.ContainsKey(original))
         {
             if (Recovery.SafeDirectory(original, others, installed: true))
-                Add(new(app.Name, original, "登记的安装目录"));
+                Try(() => Installation(original));
             else Note(original, "登记的安装位置不在常用软件目录内或受保护");
         }
         Stage("正在扫描注册表和自启动项…");
         StandardRegistry();
         Stage("正在检查桌面和开始菜单快捷方式…");
         Shortcuts();
+    }
+
+    private void Installation(string path)
+    {
+        bool empty = !Directory.EnumerateFileSystemEntries(path).Any();
+        Add(new(app.Name, path, empty ? "原安装目录已空" : "原安装目录，可能包含存档和个人文件", Recommended: empty));
     }
 
     private void Directories(string root, bool extended)
@@ -173,13 +190,18 @@ internal sealed partial class ScanProfile
             if (Shared(path) || Recovery.Overlap(path, AppContext.BaseDirectory)) continue;
             if (extended)
             {
+                if (Recovery.SafeDirectory(path, others))
+                {
+                    Add(new(app.Name, path, "仅名称相似，可能属于其他软件，请逐项确认"));
+                    continue;
+                }
                 Note(path, "扩展位置或名称相近，需核实归属");
                 continue;
             }
             if (!Recovery.SafeDirectory(path, others)) continue;
-            bool install = paths.Contains(path);
+            if (paths.Contains(path)) { Installation(path); continue; }
             paths.Add(path);
-            Add(new(app.Name, path, install ? "原安装目录" : component ? "匹配关联组件，请确认未与其他应用共用" :
+            Add(new(app.Name, path, component ? "匹配关联组件，请确认未与其他应用共用" :
                 "匹配应用名称或安装目录名，可能包含个人设置和存档"));
         }
     }
@@ -201,7 +223,8 @@ internal sealed partial class ScanProfile
                     {
                         var target = WindowsTools.ResolveShortcut(link);
                         if (SteamCatalog.Local(target) && OwnedExecutable('"' + target + '"'))
-                            Add(new(app.Name, link, "快捷方式指向 " + target, SingleFile: true));
+                            Add(new(app.Name, link, "快捷方式指向 " + target, SingleFile: true,
+                                Recommended: OriginalMissingProgram(target)));
                         else if (Exact(Path.GetFileNameWithoutExtension(link))) Note(link, "同名快捷方式，无法验证目标");
                     });
                 }

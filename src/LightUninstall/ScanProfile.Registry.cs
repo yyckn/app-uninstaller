@@ -39,10 +39,9 @@ internal sealed partial class ScanProfile
                 token.ThrowIfCancellationRequested();
                 if (!Usable(name) || !(Exact(name) || Component(name))) continue;
                 if (writable) Add(new(app.Name, name, "软件专属配置，可能包含用户设置", true));
-                else if (user32 && Exact(name) && (name.Equals(app.Name, StringComparison.OrdinalIgnoreCase) ||
-                    app.ExecutableNames.Any(exe => name.Equals(Path.GetFileNameWithoutExtension(exe), StringComparison.OrdinalIgnoreCase))))
-                    Add(new(app.Name, RegistryResidue.User32 + name, "当前用户的 32 位应用配置，可能包含个人设置", true));
-                else Note(prefix + "\\" + name, user32 ? "名称相近，无法确认是此应用的 32 位配置" : scope);
+                else if (user32)
+                    Add(new(app.Name, RegistryResidue.User32 + name, "32 位配置，可能包含个人设置或共享组件", true));
+                else Note(prefix + "\\" + name, scope);
             }
             Try(() =>
             {
@@ -147,7 +146,7 @@ internal sealed partial class ScanProfile
                     !OwnedExecutable("\"" + file + "\"") || Shared(file)) return;
                 if (RegistryResidue.Stamp(key, file) is { } stamp)
                     Add(new(app.Name, RegistryResidue.Layers, "原安装目录下的程序兼容性设置", true,
-                        file, stamp, Category: "兼容性设置"));
+                        file, stamp, Category: "兼容性设置", Recommended: OriginalMissingProgram(file)));
             });
         }
     }
